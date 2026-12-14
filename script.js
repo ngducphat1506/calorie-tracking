@@ -107,6 +107,40 @@ let FOOD_DATABASE = [
   }
 ];
 
+// Nhóm thực phẩm + natri (mg / lượng cơ bản) cho món có sẵn
+const CATEGORY_LABELS = { protein: "Đạm", carb: "Tinh bột", veg: "Rau củ", spice: "Gia vị" };
+const FOOD_USAGE_STORAGE = "tdee_food_usage_v1";
+const FREQUENT_THRESHOLD = 3; // dùng >= 3 lần thì coi là món thường xuyên
+const BUILTIN_META = {
+  com_trang: ["carb", 1],
+  uc_ga: ["protein", 74],
+  trung_ga: ["protein", 71],
+  thi_bo_nac: ["protein", 72],
+  ca_hoi: ["protein", 59],
+  khoai_lang: ["carb", 55],
+  yen_mach: ["carb", 2],
+  ca_com_kho: ["protein", 3000],
+  tep_kho: ["protein", 2000],
+  ca_nuc: ["protein", 100]
+};
+FOOD_DATABASE.forEach((f) => {
+  const m = BUILTIN_META[f.id];
+  if (m) { f.category = m[0]; f.sodium = m[1]; }
+});
+function normalizeFood(f) {
+  if (!CATEGORY_LABELS[f.category]) f.category = f.protein >= f.carb ? "protein" : "carb";
+  f.sodium = Number(f.sodium) || 0;
+  return f;
+}
+let foodUsage = (() => {
+  try { return JSON.parse(localStorage.getItem(FOOD_USAGE_STORAGE)) || {}; } catch { return {}; }
+})();
+let activeCategory = "protein";
+function saveFoodUsage() {
+  try { localStorage.setItem(FOOD_USAGE_STORAGE, JSON.stringify(foodUsage)); } catch {}
+}
+function round1(n) { return Math.round(n * 10) / 10; }
+
 // Helper function to get local YYYY-MM-DD string
 function getLocalISOString(date) {
   const year = date.getFullYear();
@@ -223,6 +257,10 @@ const manualFoodCaloriesInput = document.getElementById("manualFoodCalories");
 const manualFoodProteinInput = document.getElementById("manualFoodProtein");
 const manualFoodCarbInput = document.getElementById("manualFoodCarb");
 const manualFoodFatInput = document.getElementById("manualFoodFat");
+const manualFoodSodiumInput = document.getElementById("manualFoodSodium");
+const manualFoodCategorySelect = document.getElementById("manualFoodCategory");
+const totalSodiumEl = document.getElementById("totalSodium");
+const categoryTabs = document.querySelectorAll("#categoryTabs .segmented-btn");
 const addManualFoodBtn = document.getElementById("addManualFoodBtn");
 
 
@@ -515,16 +553,47 @@ function renderMacro() {
   fatProgressEl.style.width = `${fPerc}%`;
 }
 
-function populateFoodSelect() {
+function populateFoodSelect(selectId) {
   foodSelect.innerHTML = "";
-  FOOD_DATABASE.forEach((food, index) => {
+  categoryTabs.forEach((b) => b.classList.toggle("active", b.dataset.category === activeCategory));
+  const list = FOOD_DATABASE.filter((f) => normalizeFood(f).category === activeCategory);
+  const usage = (f) => foodUsage[f.id] || 0;
+  const isFreq = (f) => usage(f) >= FREQUENT_THRESHOLD;
+  list.sort((a, b) => {
+    const fa = isFreq(a), fb = isFreq(b);
+    if (fa !== fb) return fa ? -1 : 1;
+    if (fa && fb && usage(a) !== usage(b)) return usage(b) - usage(a);
+    return a.name.localeCompare(b.name, "vi");
+  });
+  list.forEach((food, index) => {
     const option = document.createElement("option");
     option.value = food.id;
-    option.textContent = `${food.name} (${food.baseAmount}${food.unit} ~ ${food.calories} kcal)`;
+    const freq = isFreq(food);
+    option.textContent = `${freq ? "⭐ " : ""}${food.name} (${food.baseAmount}${food.unit} ~ ${food.calories} kcal)${freq ? ` · ${usage(food)} lần` : ""}`;
+    if (freq) { option.style.fontWeight = "700"; option.style.backgroundColor = "#fef3c7"; option.style.color = "#92400e"; }
     if (index === 0) option.selected = true;
     foodSelect.appendChild(option);
   });
+  if (selectId && list.some((f) => f.id === selectId)) foodSelect.value = selectId;
+  if (!list.length) {
+    const o = document.createElement("option");
+    o.value = "";
+    o.textContent = "(Chưa có món trong nhóm này)";
+    foodSelect.appendChild(o);
+  }
   updateFoodBaseInfo();
+}
+
+categoryTabs.forEach((btn) => {
+  btn.addEventListener("click", () => {
+    activeCategory = btn.dataset.category;
+    populateFoodSelect();
+  });
+});
+
+function showFoodCategory(food) {
+  activeCategory = food.category;
+  populateFoodSelect(food.id);
 }
 
 function updateFoodBaseInfo() {
@@ -533,7 +602,7 @@ function updateFoodBaseInfo() {
     foodBaseInfo.textContent = "Chọn một món ăn để xem thông tin.";
     return;
   }
-  foodBaseInfo.textContent = `${food.baseAmount}${food.unit} ~ ${food.calories} kcal | P: ${food.protein}g, C: ${food.carb}g, F: ${food.fat}g`;
+  foodBaseInfo.textContent = `${food.baseAmount}${food.unit} ~ ${food.calories} kcal | P: ${food.protein}g, C: ${food.carb}g, F: ${food.fat}g, Na: ${food.sodium || 0}mg`;
 }
 
 function getSelectedFood() {
@@ -548,7 +617,7 @@ foodForm.addEventListener("submit", (e) => {
   const food = getSelectedFood();
   if (!food) return;
 
-  const amount = Number(foodAmountInput.value);
+  const amount = round1(Number(foodAmountInput.value));
   if (!amount || amount <= 0) return;
 
   const ratio = amount / food.baseAmount;
@@ -557,6 +626,7 @@ foodForm.addEventListener("submit", (e) => {
   const protein = food.protein * ratio;
   const carb = food.carb * ratio;
   const fat = food.fat * ratio;
+  const sodium = (food.sodium || 0) * ratio;
 
   const entry = {
     id: `${Date.now()}_${Math.random().toString(16).slice(2, 8)}`,
@@ -566,8 +636,12 @@ foodForm.addEventListener("submit", (e) => {
     calories,
     protein,
     carb,
-    fat
+    fat,
+    sodium
   };
+
+  foodUsage[food.id] = (foodUsage[food.id] || 0) + 1;
+  saveFoodUsage();
 
   // Add to foodEntries for the current selected date
   if (!state.foodEntries[state.currentDate]) {
@@ -577,6 +651,7 @@ foodForm.addEventListener("submit", (e) => {
   recalcTotals();
   renderAll();
   saveState();
+  populateFoodSelect(food.id);
 });
 
 resetDayBtn.addEventListener("click", () => {
@@ -685,16 +760,16 @@ addUsdaFoodBtn.addEventListener("click", () => {
     calories: Math.round(food.calories),
     protein: Number(food.protein.toFixed(1)),
     carb: Number(food.carb.toFixed(1)),
-    fat: Number(food.fat.toFixed(1))
+    fat: Number(food.fat.toFixed(1)),
+    sodium: Math.round(food.sodium || 0),
+    category: activeCategory
   };
 
   const exists = FOOD_DATABASE.some((f) => f.id === id);
   if (!exists) {
     FOOD_DATABASE.push(newFood);
     saveCustomFoodsToStorage();
-    populateFoodSelect();
-    foodSelect.value = id;
-    updateFoodBaseInfo();
+    showFoodCategory(newFood);
     alert(`Đã thêm "${newFood.name}" (100g) vào danh sách thức ăn.`);
   } else {
     alert("Món này đã có trong danh sách.");
@@ -710,13 +785,15 @@ addManualFoodBtn.addEventListener("click", () => {
   const protein = Number(manualFoodProteinInput.value);
   const carb = Number(manualFoodCarbInput.value);
   const fat = Number(manualFoodFatInput.value);
+  const sodium = Number(manualFoodSodiumInput.value);
+  const category = manualFoodCategorySelect.value;
 
   if (!name || !baseAmount || baseAmount <= 0 || !unit) {
     alert("Vui lòng nhập đầy đủ Tên món, Lượng cơ bản và Đơn vị.");
     return;
   }
-  if (isNaN(calories) || isNaN(protein) || isNaN(carb) || isNaN(fat) || calories < 0 || protein < 0 || carb < 0 || fat < 0) {
-    alert("Calo, Protein, Carb, Fat phải là số không âm.");
+  if (isNaN(calories) || isNaN(protein) || isNaN(carb) || isNaN(fat) || calories < 0 || protein < 0 || carb < 0 || fat < 0 || isNaN(sodium) || sodium < 0) {
+    alert("Calo, Protein, Carb, Fat, Natri phải là số không âm.");
     return;
   }
 
@@ -729,16 +806,16 @@ addManualFoodBtn.addEventListener("click", () => {
     calories: Math.round(calories),
     protein: Number(protein.toFixed(1)),
     carb: Number(carb.toFixed(1)),
-    fat: Number(fat.toFixed(1))
+    fat: Number(fat.toFixed(1)),
+    sodium: Number(sodium.toFixed(1)),
+    category
   };
 
   const exists = FOOD_DATABASE.some((f) => f.name.toLowerCase() === name.toLowerCase() && f.baseAmount === baseAmount && f.unit === unit);
   if (!exists) {
     FOOD_DATABASE.push(newFood);
     saveCustomFoodsToStorage();
-    populateFoodSelect();
-    foodSelect.value = id; // Select the newly added food
-    updateFoodBaseInfo();
+    showFoodCategory(newFood);
     alert(`Đã thêm món "${newFood.name}" vào danh sách thức ăn.`);
     // Clear inputs
     manualFoodNameInput.value = "";
@@ -748,6 +825,7 @@ addManualFoodBtn.addEventListener("click", () => {
     manualFoodProteinInput.value = "0";
     manualFoodCarbInput.value = "0";
     manualFoodFatInput.value = "0";
+    manualFoodSodiumInput.value = "0";
   } else {
     alert("Món này (với lượng và đơn vị tương tự) đã có trong danh sách.");
   }
@@ -779,6 +857,7 @@ async function searchUsdaFoods(query, apiKey) {
         return n ? Number(n.value) || 0 : 0;
       };
 
+      const sodium = getNutrient(1093);
       const calories = getNutrient(1008);
       const protein = getNutrient(1003);
       const carb = getNutrient(1005);
@@ -790,7 +869,8 @@ async function searchUsdaFoods(query, apiKey) {
         calories,
         protein,
         carb,
-        fat
+        fat,
+        sodium
       };
     })
     .filter((f) => f.calories > 0);
@@ -877,11 +957,12 @@ function recalcTotals() {
 function renderFoodList() {
   foodTableBody.innerHTML = "";
   const currentDayFoodEntries = state.foodEntries[state.currentDate] || [];
+  totalSodiumEl.textContent = `${Math.round(currentDayFoodEntries.reduce((s, e) => s + (e.sodium || 0), 0))} mg`;
 
   if (currentDayFoodEntries.length === 0) {
     const tr = document.createElement("tr");
     const td = document.createElement("td");
-    td.colSpan = 7;
+    td.colSpan = 8;
     td.textContent = `Chưa có món ăn nào cho ngày ${formatDate(state.currentDate)}.`;
     td.style.textAlign = "center";
     td.style.color = "#9ca3af";
@@ -900,7 +981,7 @@ function renderFoodList() {
     tr.appendChild(tdName);
 
     const tdAmount = document.createElement("td");
-    tdAmount.textContent = `${Math.round(e.amount)} g`;
+    tdAmount.textContent = `${round1(e.amount)} g`;
     tr.appendChild(tdAmount);
 
     const tdCal = document.createElement("td");
@@ -918,6 +999,10 @@ function renderFoodList() {
     const tdF = document.createElement("td");
     tdF.textContent = Math.round(e.fat);
     tr.appendChild(tdF);
+
+    const tdNa = document.createElement("td");
+    tdNa.textContent = Math.round(e.sodium || 0);
+    tr.appendChild(tdNa);
 
     const tdAction = document.createElement("td");
     const delBtn = document.createElement("button");
@@ -1304,12 +1389,12 @@ function exportDataToCsv() {
 
   // 4. Detailed Food Entries
   csvContent += "Chi tiết món ăn đã ăn\n";
-  csvContent += "Ngày,Tên món,Lượng (g),Calo (kcal),Protein (g),Carb (g),Fat (g)\n";
+  csvContent += "Ngày,Tên món,Lượng (g),Calo (kcal),Protein (g),Carb (g),Fat (g),Natri (mg)\n";
   sortedDates.forEach(date => {
     const entries = state.foodEntries[date] || [];
     if (entries.length > 0) {
       entries.forEach(entry => {
-        csvContent += `${escapeCsv(formatDate(date))},${escapeCsv(entry.name)},${escapeCsv(entry.amount)},${escapeCsv(Math.round(entry.calories))},${escapeCsv(Math.round(entry.protein))},${escapeCsv(Math.round(entry.carb))},${escapeCsv(Math.round(entry.fat))}\n`;
+        csvContent += `${escapeCsv(formatDate(date))},${escapeCsv(entry.name)},${escapeCsv(entry.amount)},${escapeCsv(Math.round(entry.calories))},${escapeCsv(Math.round(entry.protein))},${escapeCsv(Math.round(entry.carb))},${escapeCsv(Math.round(entry.fat))},${escapeCsv(Math.round(entry.sodium || 0))}\n`;
       });
     } else {
       csvContent += `${escapeCsv(formatDate(date))},Không có món ăn nào,,,,,\n`;

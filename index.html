@@ -273,6 +273,15 @@
                   <input type="number" id="manualFoodBaseAmount" min="1" value="100" />
                 </div>
                 <div class="form-group">
+                  <label for="manualFoodCategory">Nhóm thực phẩm</label>
+                  <select id="manualFoodCategory">
+                    <option value="protein">Đạm</option>
+                    <option value="carb">Tinh bột</option>
+                    <option value="veg">Rau củ</option>
+                    <option value="spice">Gia vị</option>
+                  </select>
+                </div>
+                <div class="form-group">
                   <label for="manualFoodUnit">Đơn vị</label>
                   <input type="text" id="manualFoodUnit" value="g" />
                 </div>
@@ -292,6 +301,10 @@
                   <label for="manualFoodFat">Fat (g)</label>
                   <input type="number" id="manualFoodFat" min="0" value="0" step="0.1" />
                 </div>
+                <div class="form-group">
+                  <label for="manualFoodSodium">Natri (mg)</label>
+                  <input type="number" id="manualFoodSodium" min="0" value="0" step="0.1" />
+                </div>
                 <div class="form-actions">
                   <button id="addManualFoodBtn" class="btn secondary">Thêm món thủ công</button>
                 </div>
@@ -303,13 +316,22 @@
 
           <form id="foodForm" class="food-form">
             <div class="form-group">
-              <label for="foodSelect">Chọn món</label>
+              <label>Nhóm thực phẩm</label>
+              <div class="segmented category-tabs" id="categoryTabs">
+                <button type="button" class="segmented-btn active" data-category="protein">Đạm</button>
+                <button type="button" class="segmented-btn" data-category="carb">Tinh bột</button>
+                <button type="button" class="segmented-btn" data-category="veg">Rau củ</button>
+                <button type="button" class="segmented-btn" data-category="spice">Gia vị</button>
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="foodSelect">Chọn món <span class="hint small">(⭐ = hay dùng)</span></label>
               <select id="foodSelect">
               </select>
             </div>
             <div class="form-group">
               <label for="foodAmount">Lượng đã ăn (gram)</label>
-              <input type="number" id="foodAmount" min="1" step="1" value="100" />
+              <input type="number" id="foodAmount" min="0.1" step="0.1" value="100" />
               <p class="hint" id="foodBaseInfo">Thông tin món sẽ hiện tại đây</p>
             </div>
             <button type="submit" class="btn primary full">Thêm vào ngày hôm nay</button>
@@ -334,6 +356,10 @@
                 <span>Fat</span>
                 <strong id="totalFat">0 g</strong>
               </div>
+              <div>
+                <span>Natri</span>
+                <strong id="totalSodium">0 mg</strong>
+              </div>
             </div>
           </div>
 
@@ -351,6 +377,7 @@
                 <th>P</th>
                 <th>C</th>
                 <th>F</th>
+                <th>Na (mg)</th>
                 <th></th>
               </tr>
               </thead>
