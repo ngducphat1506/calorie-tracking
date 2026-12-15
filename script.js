@@ -1,8 +1,16 @@
 const STORAGE_KEY = "tdee_food_tracker_state_v1";
 const USDA_KEY_STORAGE = "tdee_usda_api_key_v1";
 const CUSTOM_FOOD_STORAGE = "tdee_custom_foods_v1";
+const DELETED_FOOD_STORAGE = "tdee_deleted_foods_v1";
 const GEMINI_KEY_STORAGE = "tdee_gemini_api_key_v1"; // New: Gemini API key storage
+const GEMINI_MODEL_STORAGE = "tdee_gemini_model_v1";
 const GEMINI_CHAT_HISTORY_STORAGE = "tdee_gemini_chat_history_v1"; // New: Gemini chat history storage
+const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
+const GEMINI_FALLBACK_MODELS = [
+  "gemini-3.5-flash-lite",
+  "gemini-2.5-flash-lite",
+  "gemini-2.5-flash"
+];
 
 let FOOD_DATABASE = [
   {
@@ -127,6 +135,27 @@ FOOD_DATABASE.forEach((f) => {
   const m = BUILTIN_META[f.id];
   if (m) { f.category = m[0]; f.sodium = m[1]; }
 });
+const BUILTIN_FOOD_IDS = new Set(FOOD_DATABASE.map((f) => f.id));
+
+function loadDeletedFoodIds() {
+  try {
+    const raw = localStorage.getItem(DELETED_FOOD_STORAGE);
+    const arr = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(arr) ? arr : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveDeletedFoodIds() {
+  try {
+    localStorage.setItem(DELETED_FOOD_STORAGE, JSON.stringify(Array.from(deletedFoodIds)));
+  } catch (err) {
+    console.error("Không thể lưu danh sách món đã xoá:", err);
+  }
+}
+
+let deletedFoodIds = loadDeletedFoodIds();
 function normalizeFood(f) {
   if (!CATEGORY_LABELS[f.category]) f.category = f.protein >= f.carb ? "protein" : "carb";
   f.sodium = Number(f.sodium) || 0;
@@ -241,6 +270,10 @@ let selectedFoodId = null;
 const resetDayBtn = document.getElementById("resetDayBtn");
 const resetAllBtn = document.getElementById("resetAllBtn");
 const exportCsvBtn = document.getElementById("exportCsvBtn"); // New: Export CSV button
+const exportMenuBtn = document.getElementById("exportMenuBtn");
+const importMenuBtn = document.getElementById("importMenuBtn");
+const importMenuInput = document.getElementById("importMenuInput");
+const menuCountHintEl = document.getElementById("menuCountHint");
 
 // USDA elements
 const usdaApiKeyInput = document.getElementById("usdaApiKey");
@@ -280,11 +313,19 @@ const currentDailyWeightDisplay = document.getElementById("currentDailyWeightDis
 // Gemini Chatbot elements
 const geminiApiKeyInput = document.getElementById("geminiApiKey");
 const saveGeminiKeyBtn = document.getElementById("saveGeminiKeyBtn");
+const geminiModelInput = document.getElementById("geminiModel");
+const saveGeminiModelBtn = document.getElementById("saveGeminiModelBtn");
 const geminiStatusEl = document.getElementById("geminiStatus");
 const chatMessagesEl = document.getElementById("chatMessages");
 const chatInputEl = document.getElementById("chatInput");
 const sendChatBtn = document.getElementById("sendChatBtn");
 const refreshChatBtn = document.getElementById("refreshChatBtn"); // New: Refresh Chat button
+const chatImageBtn = document.getElementById("chatImageBtn");
+const chatImageInput = document.getElementById("chatImageInput");
+const chatImagePreviewEl = document.getElementById("chatImagePreview");
+const chatImagePreviewThumbEl = document.getElementById("chatImagePreviewThumb");
+const clearChatImageBtn = document.getElementById("clearChatImageBtn");
+let pendingChatImage = null;
 
 
 // Calendar elements
@@ -320,6 +361,7 @@ const fabAddBtn = document.querySelector(".fab-add");
 
 let usdaApiKey = loadUsdaKey();
 let geminiApiKey = loadGeminiKey(); // New: Load Gemini key
+let geminiModel = loadGeminiModel();
 let usdaLastResults = [];
 
 // mapping tiếng Việt -> tiếng Anh cho USDA
@@ -596,9 +638,8 @@ function isFrequentFood(f) {
 function sortFoods(list) {
   const usage = (f) => foodUsage[f.id] || 0;
   return list.sort((a, b) => {
-    const fa = isFrequentFood(a), fb = isFrequentFood(b);
-    if (fa !== fb) return fa ? -1 : 1;
-    if (fa && fb && usage(a) !== usage(b)) return usage(b) - usage(a);
+    const diff = usage(b) - usage(a);
+    if (diff !== 0) return diff;
     return a.name.localeCompare(b.name, "vi");
   });
 }
@@ -637,8 +678,28 @@ function populateFoodSelect(selectId) {
     foodListEl.appendChild(li);
   }
 
+  const SWIPE_WIDTH = 68;
+  const closeOtherRows = (exceptRow) => {
+    foodListEl.querySelectorAll(".food-row.is-open").forEach((r) => {
+      if (r !== exceptRow) {
+        r.classList.remove("is-open");
+        const inner = r.querySelector(".food-item");
+        if (inner) inner.style.transform = "";
+      }
+    });
+  };
+
   list.forEach((food) => {
     const li = document.createElement("li");
+    li.className = "food-row";
+
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className = "food-delete-btn";
+    delBtn.setAttribute("aria-label", `Xoá ${food.name} khỏi menu`);
+    delBtn.appendChild(svgIcon("i-trash"));
+    delBtn.addEventListener("click", () => deleteFoodFromMenu(food));
+
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "food-item";
@@ -659,23 +720,128 @@ function populateFoodSelect(selectId) {
 
     const sub = document.createElement("span");
     sub.className = "fi-sub";
-    sub.textContent = `${food.baseAmount}${food.unit} · P ${food.protein} · C ${food.carb} · F ${food.fat}`;
+    const usedCount = foodUsage[food.id] || 0;
+    sub.textContent = `${food.baseAmount}${food.unit} · P ${food.protein} · C ${food.carb} · F ${food.fat}${usedCount > 0 ? ` · ${usedCount} lần` : ""}`;
 
     const kcal = document.createElement("span");
     kcal.className = "fi-kcal";
     kcal.textContent = `${food.calories} kcal`;
 
     btn.append(name, sub, kcal);
+
+    let startX = 0;
+    let startY = 0;
+    let baseOffset = 0;
+    let currentOffset = 0;
+    let dragging = false;
+    let lockedVertical = false;
+    let suppressClick = false;
+    let activePointerId = null;
+
+    btn.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      startX = e.clientX;
+      startY = e.clientY;
+      baseOffset = li.classList.contains("is-open") ? -SWIPE_WIDTH : 0;
+      currentOffset = baseOffset;
+      dragging = false;
+      lockedVertical = false;
+      suppressClick = false;
+      activePointerId = e.pointerId;
+    });
+
+    btn.addEventListener("pointermove", (e) => {
+      if (e.pointerId !== activePointerId || lockedVertical) return;
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      if (!dragging) {
+        if (Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx)) {
+          lockedVertical = true;
+          return;
+        }
+        if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) {
+          dragging = true;
+          suppressClick = true;
+          closeOtherRows(li);
+          li.classList.add("is-dragging");
+          try { btn.setPointerCapture(e.pointerId); } catch {}
+        } else {
+          return;
+        }
+      }
+      currentOffset = Math.max(-SWIPE_WIDTH, Math.min(0, baseOffset + dx));
+      btn.style.transform = `translateX(${currentOffset}px)`;
+    });
+
+    const finishDrag = (e) => {
+      if (e.pointerId !== activePointerId) return;
+      activePointerId = null;
+      if (!dragging) return;
+      dragging = false;
+      li.classList.remove("is-dragging");
+      const shouldOpen = currentOffset < -SWIPE_WIDTH / 2;
+      li.classList.toggle("is-open", shouldOpen);
+      btn.style.transform = "";
+      try { if (btn.hasPointerCapture(e.pointerId)) btn.releasePointerCapture(e.pointerId); } catch {}
+    };
+
+    btn.addEventListener("pointerup", finishDrag);
+    btn.addEventListener("pointercancel", finishDrag);
+
     btn.addEventListener("click", () => {
+      if (suppressClick) {
+        suppressClick = false;
+        return;
+      }
+      if (li.classList.contains("is-open")) {
+        li.classList.remove("is-open");
+        return;
+      }
+      closeOtherRows(null);
       selectedFoodId = food.id;
       foodAmountInput.value = food.baseAmount;
       foodListEl.querySelectorAll(".food-item").forEach((el) => el.setAttribute("aria-selected", String(el.dataset.id === food.id)));
       updateFoodBaseInfo();
     });
-    li.appendChild(btn);
+
+    li.append(delBtn, btn);
     foodListEl.appendChild(li);
   });
   updateFoodBaseInfo();
+}
+
+function deleteFoodFromMenu(food) {
+  const idx = FOOD_DATABASE.findIndex((f) => f.id === food.id);
+  if (idx === -1) return;
+
+  const removed = FOOD_DATABASE.splice(idx, 1)[0];
+  const isBuiltin = BUILTIN_FOOD_IDS.has(removed.id);
+  if (isBuiltin) {
+    deletedFoodIds.add(removed.id);
+    saveDeletedFoodIds();
+  } else {
+    saveCustomFoodsToStorage();
+  }
+
+  if (selectedFoodId === removed.id) selectedFoodId = null;
+  populateFoodSelect();
+  renderMenuCount();
+
+  showToast(`Đã xoá "${removed.name}" khỏi menu`, {
+    actionLabel: "Hoàn tác",
+    onAction: () => {
+      if (FOOD_DATABASE.some((f) => f.id === removed.id)) return;
+      FOOD_DATABASE.splice(Math.min(idx, FOOD_DATABASE.length), 0, removed);
+      if (isBuiltin) {
+        deletedFoodIds.delete(removed.id);
+        saveDeletedFoodIds();
+      } else {
+        saveCustomFoodsToStorage();
+      }
+      populateFoodSelect(removed.id);
+      renderMenuCount();
+    }
+  });
 }
 
 categoryTabs.forEach((btn) => {
@@ -921,6 +1087,7 @@ addUsdaFoodBtn.addEventListener("click", () => {
     FOOD_DATABASE.push(newFood);
     saveCustomFoodsToStorage();
     showFoodCategory(newFood);
+    renderMenuCount();
     showToast(`Đã lưu "${newFood.name}" (100g) vào danh sách món`);
   } else {
     showToast("Món này đã có trong danh sách");
@@ -1094,6 +1261,7 @@ function saveManualFoodFromInputs() {
     FOOD_DATABASE.push(newFood);
     saveCustomFoodsToStorage();
     showFoodCategory(newFood);
+    renderMenuCount();
     showToast(`Đã lưu "${newFood.name}" vào nhóm ${CATEGORY_LABELS[category]}`);
     manualFoodPasteInput.value = "";
     manualFoodNameInput.value = "";
@@ -1422,6 +1590,7 @@ function syncInputsFromState() {
   updateUsdaStatus();
 
   geminiApiKeyInput.value = geminiApiKey; // New: Sync Gemini API key input
+  geminiModelInput.value = geminiModel;
   updateGeminiStatus(); // New: Update Gemini status
 }
 
@@ -1738,6 +1907,174 @@ function exportDataToCsv() {
 
 // Event listener for export CSV button
 exportCsvBtn.addEventListener("click", exportDataToCsv);
+
+// Export & Import Menu (JSON)
+function renderMenuCount() {
+  if (!menuCountHintEl) return;
+  const total = FOOD_DATABASE.length;
+  const custom = FOOD_DATABASE.filter((f) => f.id.startsWith("usda_") || f.id.startsWith("manual_")).length;
+  const builtin = total - custom;
+  menuCountHintEl.textContent = `Hiện có ${total} món trong menu (${builtin} mặc định, ${custom} tự thêm).`;
+}
+
+function exportMenuToJson() {
+  const foods = FOOD_DATABASE.map((f) => {
+    const n = normalizeFood({ ...f });
+    return {
+      id: n.id,
+      name: n.name,
+      category: n.category,
+      baseAmount: n.baseAmount,
+      unit: n.unit,
+      calories: n.calories,
+      protein: n.protein,
+      carb: n.carb,
+      fat: n.fat,
+      sodium: n.sodium
+    };
+  });
+
+  const payload = {
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    foods
+  };
+
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8;" });
+  const link = document.createElement("a");
+  if (link.download !== undefined) {
+    const url = URL.createObjectURL(blob);
+    link.setAttribute("href", url);
+    link.setAttribute("download", `menu_${getLocalISOString(new Date())}.json`);
+    link.style.visibility = "hidden";
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    showToast(`Đã xuất ${foods.length} món trong menu`);
+  } else {
+    showToast("Trình duyệt không hỗ trợ tải file trực tiếp", { error: true });
+  }
+}
+
+function importMenuItems(rawPayload) {
+  const list = Array.isArray(rawPayload)
+    ? rawPayload
+    : rawPayload && Array.isArray(rawPayload.foods)
+      ? rawPayload.foods
+      : null;
+
+  if (!list) {
+    return { ok: false, error: "File không đúng định dạng menu (cần mảng món hoặc { foods: [...] })" };
+  }
+
+  let added = 0;
+  let skipped = 0;
+  let invalid = 0;
+
+  list.forEach((raw, idx) => {
+    if (!raw || typeof raw !== "object") { invalid++; return; }
+    const name = String(raw.name || "").trim();
+    const baseAmount = Number(raw.baseAmount);
+    const unit = String(raw.unit || "g").trim() || "g";
+    const calories = Number(raw.calories ?? 0);
+    const protein = Number(raw.protein ?? 0);
+    const carb = Number(raw.carb ?? 0);
+    const fat = Number(raw.fat ?? 0);
+    const sodium = Number(raw.sodium ?? 0);
+
+    if (
+      !name || !Number.isFinite(baseAmount) || baseAmount <= 0 ||
+      !Number.isFinite(calories) || calories < 0 ||
+      !Number.isFinite(protein) || protein < 0 ||
+      !Number.isFinite(carb) || carb < 0 ||
+      !Number.isFinite(fat) || fat < 0 ||
+      !Number.isFinite(sodium) || sodium < 0
+    ) {
+      invalid++;
+      return;
+    }
+
+    const rawId = typeof raw.id === "string" ? raw.id.trim() : "";
+    const isDuplicate = FOOD_DATABASE.some(
+      (f) =>
+        (rawId && f.id === rawId) ||
+        (f.name.toLowerCase() === name.toLowerCase() && f.baseAmount === baseAmount && f.unit === unit)
+    );
+    if (isDuplicate) {
+      skipped++;
+      return;
+    }
+
+    const id = rawId && (rawId.startsWith("manual_") || rawId.startsWith("usda_") || BUILTIN_FOOD_IDS.has(rawId))
+      ? rawId
+      : `manual_${Date.now()}_${idx}_${Math.random().toString(16).slice(2, 6)}`;
+
+    if (deletedFoodIds.has(id)) {
+      deletedFoodIds.delete(id);
+      saveDeletedFoodIds();
+    }
+
+    const newFood = normalizeFood({
+      id,
+      name,
+      category: raw.category,
+      baseAmount,
+      unit,
+      calories: Math.round(calories),
+      protein: Number(protein.toFixed(1)),
+      carb: Number(carb.toFixed(1)),
+      fat: Number(fat.toFixed(1)),
+      sodium: Number(sodium.toFixed(1))
+    });
+
+    FOOD_DATABASE.push(newFood);
+    added++;
+  });
+
+  if (added > 0) {
+    saveCustomFoodsToStorage();
+    populateFoodSelect();
+    renderMenuCount();
+  }
+
+  return { ok: true, added, skipped, invalid };
+}
+
+exportMenuBtn.addEventListener("click", exportMenuToJson);
+
+importMenuBtn.addEventListener("click", () => {
+  importMenuInput.click();
+});
+
+importMenuInput.addEventListener("change", async (e) => {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+
+  try {
+    const text = await file.text();
+    const parsed = JSON.parse(text);
+    const res = importMenuItems(parsed);
+    if (!res.ok) {
+      showToast(res.error, { error: true });
+    } else if (res.added > 0) {
+      const extra = [
+        res.skipped ? `bỏ qua ${res.skipped} trùng` : "",
+        res.invalid ? `${res.invalid} mục lỗi` : ""
+      ].filter(Boolean).join(", ");
+      showToast(`Đã nhập ${res.added} món mới${extra ? ` (${extra})` : ""}`);
+    } else if (res.skipped > 0) {
+      showToast(`Tất cả ${res.skipped} món trong file đã có sẵn trong menu`);
+    } else {
+      showToast("Không có món hợp lệ nào trong file", { error: true });
+    }
+  } catch (err) {
+    console.error("Lỗi nhập menu:", err);
+    showToast("Không đọc được file JSON. Kiểm tra lại định dạng file.", { error: true });
+  } finally {
+    importMenuInput.value = "";
+  }
+});
 
 
 // Calendar functions
@@ -2056,6 +2393,30 @@ function saveGeminiKey(key) {
   }
 }
 
+function normalizeGeminiModel(raw) {
+  const cleaned = String(raw || "").trim().replace(/^models\//i, "");
+  return cleaned || DEFAULT_GEMINI_MODEL;
+}
+
+function loadGeminiModel() {
+  try {
+    const saved = localStorage.getItem(GEMINI_MODEL_STORAGE);
+    return normalizeGeminiModel(saved);
+  } catch {
+    return DEFAULT_GEMINI_MODEL;
+  }
+}
+
+function saveGeminiModel(model) {
+  const normalized = normalizeGeminiModel(model);
+  try {
+    localStorage.setItem(GEMINI_MODEL_STORAGE, normalized);
+  } catch (err) {
+    console.error("Không thể lưu Gemini model:", err);
+  }
+  return normalized;
+}
+
 function updateGeminiStatus() {
   if (geminiApiKey) {
     geminiStatusEl.textContent = "Đã cấu hình API key";
@@ -2081,8 +2442,65 @@ function renderChatHistory() {
     const msgEl = document.createElement("div");
     const cssClass = msg.role === 'model' ? 'bot' : msg.role;
     const rawText = msg.parts.map(p => p.text).join('');
-    msgEl.className = `chat-message ${cssClass}${rawText === "Đang suy nghĩ..." ? " pending" : ""}`;
-    msgEl.innerHTML = typeof marked !== "undefined" ? marked.parse(rawText) : rawText;
+    const isPending = rawText === "Đang suy nghĩ...";
+    msgEl.className = `chat-message ${cssClass}${isPending ? " pending" : ""}`;
+
+    if (msg.imageThumb) {
+      const img = document.createElement("img");
+      img.className = "chat-thumb";
+      img.src = msg.imageThumb;
+      img.alt = "Ảnh món ăn";
+      msgEl.appendChild(img);
+    }
+
+    const bodyEl = document.createElement("div");
+    bodyEl.innerHTML = typeof marked !== "undefined" ? marked.parse(rawText) : rawText;
+    msgEl.appendChild(bodyEl);
+
+    if (msg.role === "model" && !isPending && !msg.isError) {
+      const cleanedText = rawText.replace(/```[a-z]*\r?\n?/gi, "").replace(/```/g, "").trim();
+      const parsed = parseManualFoodText(cleanedText);
+      if (parsed && parsed.name && parsed.matchedFields >= 4) {
+        const actions = document.createElement("div");
+        actions.className = "chat-food-actions";
+
+        const saveBtn = document.createElement("button");
+        saveBtn.type = "button";
+        saveBtn.className = "btn btn-primary btn-sm";
+        saveBtn.textContent = `Lưu vào menu (${CATEGORY_LABELS[parsed.category]})`;
+        saveBtn.addEventListener("click", () => {
+          applyParsedManualFood(parsed);
+          saveManualFoodFromInputs();
+        });
+
+        const copyBtn = document.createElement("button");
+        copyBtn.type = "button";
+        copyBtn.className = "btn btn-secondary btn-sm";
+        copyBtn.textContent = "Sao chép mẫu";
+        copyBtn.addEventListener("click", async () => {
+          const formatted = [
+            parsed.name,
+            `Loại: ${CATEGORY_LABELS[parsed.category]}`,
+            `Lượng: ${parsed.baseAmount} ${parsed.unit}`,
+            `Calories: ${parsed.calories} kcal`,
+            `Protein: ${parsed.protein} g`,
+            `Carbonhydrate: ${parsed.carb} g`,
+            `Fat: ${parsed.fat} g`,
+            `Natri: ${parsed.sodium} mg`
+          ].join("\n");
+          try {
+            await navigator.clipboard.writeText(formatted);
+            showToast("Đã sao chép thông tin món");
+          } catch {
+            showToast("Không sao chép được, bạn chọn text trực tiếp nhé", { error: true });
+          }
+        });
+
+        actions.append(saveBtn, copyBtn);
+        msgEl.appendChild(actions);
+      }
+    }
+
     chatMessagesEl.appendChild(msgEl);
   });
   chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
@@ -2115,18 +2533,110 @@ function getDailyDataForChat() {
   return dataString;
 }
 
+function buildCleanGeminiContents(historyWithoutLoading) {
+  const clean = [];
+  for (let i = 0; i < historyWithoutLoading.length; i++) {
+    const msg = historyWithoutLoading[i];
+    if (!msg || !Array.isArray(msg.parts)) continue;
+    const text = msg.parts.map((p) => p.text || "").join("");
+    const isErr = Boolean(msg.isError) || (msg.role === "model" && text.startsWith("Lỗi: "));
+    if (isErr) {
+      // Drop the preceding user turn if it only led to this error
+      if (clean.length && clean[clean.length - 1].role === "user") {
+        clean.pop();
+      }
+      continue;
+    }
+    const role = msg.role === "model" ? "model" : "user";
+    if (clean.length && clean[clean.length - 1].role === role) {
+      clean[clean.length - 1].parts.push({ text });
+    } else {
+      clean.push({ role, parts: [{ text }] });
+    }
+  }
+  return clean;
+}
+
+function compressImageFile(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Không đọc được file ảnh"));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("File không phải ảnh hợp lệ"));
+      img.onload = () => {
+        const makeJpeg = (maxDim, quality) => {
+          const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+          const w = Math.max(1, Math.round(img.width * scale));
+          const h = Math.max(1, Math.round(img.height * scale));
+          const canvas = document.createElement("canvas");
+          canvas.width = w;
+          canvas.height = h;
+          canvas.getContext("2d").drawImage(img, 0, 0, w, h);
+          return canvas.toDataURL("image/jpeg", quality);
+        };
+        const fullDataUrl = makeJpeg(1024, 0.8);
+        const thumbDataUrl = makeJpeg(220, 0.7);
+        resolve({
+          mimeType: "image/jpeg",
+          base64: fullDataUrl.split(",")[1],
+          thumbDataUrl
+        });
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function clearPendingChatImage() {
+  pendingChatImage = null;
+  chatImageInput.value = "";
+  chatImagePreviewEl.hidden = true;
+  chatImagePreviewThumbEl.innerHTML = "";
+}
+
+chatImageBtn.addEventListener("click", () => chatImageInput.click());
+clearChatImageBtn.addEventListener("click", clearPendingChatImage);
+
+chatImageInput.addEventListener("change", async (e) => {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  try {
+    pendingChatImage = await compressImageFile(file);
+    chatImagePreviewThumbEl.innerHTML = "";
+    const img = document.createElement("img");
+    img.src = pendingChatImage.thumbDataUrl;
+    img.alt = "Ảnh món ăn đã chọn";
+    chatImagePreviewThumbEl.appendChild(img);
+    chatImagePreviewEl.hidden = false;
+    chatInputEl.focus();
+  } catch (err) {
+    console.error(err);
+    showToast(err.message || "Không xử lý được ảnh", { error: true });
+    clearPendingChatImage();
+  }
+});
+
 async function sendMessageToGemini(userMessage) {
   if (!geminiApiKey) {
     renderChatKeyNotice();
     chatInputEl.focus();
     return;
   }
-  if (!userMessage.trim()) return;
+  const trimmedMsg = (userMessage || "").trim();
+  const imageToSend = pendingChatImage;
+  if (!trimmedMsg && !imageToSend) return;
+
+  const displayMsg = trimmedMsg || "Phân tích dinh dưỡng ảnh món ăn này theo mẫu tạo món thủ công";
 
   // 1. Hiển thị tin nhắn người dùng lên giao diện ngay lập tức
-  state.chatHistory.push({ role: "user", parts: [{ text: userMessage }] });
+  const userEntry = { role: "user", parts: [{ text: displayMsg }] };
+  if (imageToSend) userEntry.imageThumb = imageToSend.thumbDataUrl;
+  state.chatHistory.push(userEntry);
   renderChatHistory();
-  chatInputEl.value = ""; // Xóa ô nhập
+  chatInputEl.value = "";
+  clearPendingChatImage();
 
   // 2. Hiển thị tin nhắn "Đang suy nghĩ..."
   const loadingMessage = { role: "model", parts: [{ text: "Đang suy nghĩ..." }] };
@@ -2134,85 +2644,113 @@ async function sendMessageToGemini(userMessage) {
   renderChatHistory();
 
   try {
-    const API_URL = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiApiKey}`;
-
-    // --- PHẦN QUAN TRỌNG NHẤT: TẠO BỐI CẢNH (CONTEXT) ---
-    
-    // Lấy dữ liệu mới nhất ngay tại thời điểm bấm nút gửi
     const currentNutritionData = getDailyDataForChat();
-
-    // Tạo System Prompt (Lời nhắc hệ thống)
-    // Đây là "bộ não" hướng dẫn bot cách cư xử và cung cấp số liệu
     const systemInstruction = {
-      "role": "user", // Gemini API qua REST dùng role 'user' cho system prompt ở lượt đầu
-      "parts": [{
-        "text": `
-          Bạn là một chuyên gia dinh dưỡng cá nhân (PT) thân thiện và nghiêm khắc khi cần.
-          
-          DỮ LIỆU CỦA TÔI HÔM NAY (${formatDate(state.currentDate)}):
-          ${currentNutritionData}
-          
-          NHIỆM VỤ CỦA BẠN:
-          1. Trả lời câu hỏi dựa trên số liệu trên.
-          2. Nếu tôi hỏi "tôi nên ăn gì nữa", hãy tính toán lượng macro còn thiếu (Mục tiêu - Đã ăn) và gợi ý món ăn cụ thể.
-          3. Đưa ra lời khuyên ngắn gọn, súc tích.
-        `
+      parts: [{
+        text: [
+          "Bạn là một chuyên gia dinh dưỡng cá nhân (PT) thân thiện và nghiêm khắc khi cần.",
+          "",
+          `DỮ LIỆU CỦA TÔI HÔM NAY (${formatDate(state.currentDate)}):`,
+          currentNutritionData,
+          "NHIỆM VỤ CỦA BẠN:",
+          "1. Trả lời câu hỏi dựa trên số liệu trên.",
+          "2. Nếu tôi hỏi 'tôi nên ăn gì nữa', hãy tính toán lượng macro còn thiếu (Mục tiêu - Đã ăn) và gợi ý món ăn cụ thể.",
+          "3. Đưa ra lời khuyên ngắn gọn, súc tích.",
+          "4. KHI TÔI GỬI ẢNH MÓN ĂN (hoặc nhờ trích xuất thông tin món để tạo món thủ công): ước tính dinh dưỡng cho 100 g (hoặc khẩu phần nhìn thấy nếu có ghi rõ) và BẮT BUỘC trả lời đúng định dạng sau, không thêm ký tự thừa ở đầu dòng:",
+          "Tên món",
+          "Loại: Đạm | Tinh bột | Rau củ | Gia vị (chỉ chọn đúng 1 trong 4 nhóm này)",
+          "Lượng: 100 g",
+          "Calories: <số> kcal",
+          "Protein: <số> g",
+          "Carbonhydrate: <số> g",
+          "Fat: <số> g",
+          "Natri: <số> mg"
+        ].join("\n")
       }]
     };
 
-    // Ghép System Prompt + Lịch sử chat cũ + Tin nhắn mới nhất
-    // Lưu ý: state.chatHistory đã bao gồm tin nhắn mới của user ở bước 1, 
-    // nhưng chưa bao gồm loadingMessage (vì chúng ta không gửi loading lên server).
-    // Chúng ta lấy lịch sử trừ đi cái loadingMessage cuối cùng.
-    const historyToSend = state.chatHistory.slice(0, -1); 
-    
-    // Tuy nhiên, để tránh lỗi role (User phải nói trước Model), và để System Prompt luôn mới nhất,
-    // Ta không dùng historyToSend trực tiếp mà sẽ lọc bỏ System Prompt cũ (nếu có) và chèn cái mới vào đầu.
-    
-    // Lọc lấy các tin nhắn trao đổi thực tế (bỏ qua các system prompt cũ nếu bạn từng lưu vào state)
-    // Ở code hiện tại của bạn, system prompt không được lưu vào state.chatHistory nên ta chỉ cần ghép vào đầu.
-    
-    // Loại bỏ tin nhắn user mới nhất ra khỏi history để ghép vào cuối cùng (cho đúng chuẩn luồng)
-    const pastHistory = historyToSend.slice(0, -1);
-    const lastUserMessage = historyToSend[historyToSend.length - 1];
-
-    const conversation = [
-      systemInstruction,  // Luôn luôn là phần tử đầu tiên với dữ liệu MỚI NHẤT
-      ...pastHistory,     // Lịch sử trò chuyện cũ
-      lastUserMessage     // Câu hỏi hiện tại
-    ];
-
-    // -----------------------------------------------------
-
-    const response = await fetch(API_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ contents: conversation }),
-    });
-
-    if (!response.ok) {
-      const errorData = await response.json();
-      throw new Error(`Gemini API error: ${response.status} - ${errorData.error?.message || response.statusText}`);
+    const historyToSend = state.chatHistory.slice(0, -1);
+    const contents = buildCleanGeminiContents(historyToSend);
+    if (imageToSend && contents.length) {
+      contents[contents.length - 1].parts.push({
+        inline_data: {
+          mime_type: imageToSend.mimeType,
+          data: imageToSend.base64
+        }
+      });
     }
 
-    const data = await response.json();
-    const botResponse = data.candidates[0]?.content?.parts[0]?.text || "Xin lỗi, tôi không thể tạo phản hồi lúc này.";
+    const candidateModels = [
+      geminiModel,
+      ...GEMINI_FALLBACK_MODELS.filter((m) => m !== geminiModel)
+    ];
 
-    // Xóa tin nhắn loading và thêm phản hồi thật
-    state.chatHistory.pop(); 
+    let data = null;
+    let usedModel = geminiModel;
+    let last404Message = "";
+
+    for (const modelName of candidateModels) {
+      const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(geminiApiKey)}`;
+      const response = await fetch(apiUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          system_instruction: systemInstruction,
+          contents
+        })
+      });
+
+      if (response.ok) {
+        data = await response.json();
+        usedModel = modelName;
+        break;
+      }
+
+      let errMsg = response.statusText;
+      try {
+        const errorData = await response.json();
+        errMsg = errorData.error?.message || errMsg;
+      } catch {}
+
+      if (response.status === 404) {
+        last404Message = `Gemini API error: 404 (${modelName}) - ${errMsg}`;
+        continue;
+      }
+
+      throw new Error(`Gemini API error: ${response.status} - ${errMsg}`);
+    }
+
+    if (!data) {
+      throw new Error(last404Message || "Không tìm thấy model Gemini khả dụng. Hãy kiểm tra tên model trong tab Hồ sơ.");
+    }
+
+    if (usedModel !== geminiModel) {
+      geminiModel = saveGeminiModel(usedModel);
+      if (geminiModelInput) geminiModelInput.value = geminiModel;
+      showToast(`Đã tự chuyển sang model ${geminiModel}`);
+    }
+
+    const botResponse = data.candidates?.[0]?.content?.parts?.[0]?.text || "Xin lỗi, tôi không thể tạo phản hồi lúc này.";
+
+    state.chatHistory.pop();
     state.chatHistory.push({ role: "model", parts: [{ text: botResponse }] });
-    
+
     saveState();
     renderChatHistory();
-
   } catch (error) {
     console.error("Lỗi:", error);
     state.chatHistory.pop();
-    state.chatHistory.push({ role: "model", parts: [{ text: `Lỗi: ${error.message}` }] });
+    state.chatHistory.push({ role: "model", isError: true, parts: [{ text: `Lỗi: ${error.message}` }] });
     saveState();
     renderChatHistory();
   }
 }
+
+saveGeminiModelBtn.addEventListener("click", () => {
+  geminiModel = saveGeminiModel(geminiModelInput.value);
+  geminiModelInput.value = geminiModel;
+  showToast(`Đã lưu model: ${geminiModel}`);
+});
 
 saveGeminiKeyBtn.addEventListener("click", () => {
   const key = (geminiApiKeyInput.value || "").trim();
@@ -2252,6 +2790,7 @@ function renderAll() {
   renderTDEE();
   renderMacro();
   renderFoodList();
+  renderMenuCount();
   if (currentView === "history") renderDailyChart();
   renderDailyWeightInput();
   renderCalendar();
@@ -2261,6 +2800,11 @@ function renderAll() {
 
 (function init() {
   const today = getLocalISOString(new Date()); // Use local ISO string for today's date
+
+  // Remove built-in foods the user previously deleted from menu
+  if (deletedFoodIds.size) {
+    FOOD_DATABASE = FOOD_DATABASE.filter((f) => !deletedFoodIds.has(f.id));
+  }
 
   // Load custom foods first
   const customFoods = loadCustomFoodsFromStorage();
@@ -2297,6 +2841,21 @@ function renderAll() {
     calculateTDEEAndUpdateState();
     applyMacroFromPerKg();
   }
+  // Backfill foodUsage from existing logged entries if empty
+  if (Object.keys(foodUsage).length === 0) {
+    let seeded = false;
+    Object.values(state.foodEntries || {}).forEach((entries) => {
+      if (!Array.isArray(entries)) return;
+      entries.forEach((e) => {
+        if (e && e.foodId) {
+          foodUsage[e.foodId] = (foodUsage[e.foodId] || 0) + 1;
+          seeded = true;
+        }
+      });
+    });
+    if (seeded) saveFoodUsage();
+  }
+
   recalcTotals();
   syncInputsFromState();
   populateFoodSelect();

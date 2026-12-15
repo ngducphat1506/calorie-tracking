@@ -28,7 +28,9 @@
       <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></symbol>
       <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 4 2.4 5 5.4.6-4 3.7 1.1 5.3L12 16l-4.9 2.6 1.1-5.3-4-3.7 5.4-.6z"/></symbol>
       <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14"/></symbol>
+      <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 19.5h14"/></symbol>
       <symbol id="i-send" viewBox="0 0 24 24"><path d="M4.5 12 19.5 5l-4 14-3.5-6z"/></symbol>
+      <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h2l1.2-2h4.6l1.2 2h2A2.5 2.5 0 0 1 20 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5z"/><circle cx="12" cy="13" r="3.2"/></symbol>
     </defs>
   </svg>
 
@@ -278,11 +280,28 @@
               </div>
               <button id="saveGeminiKeyBtn" class="btn btn-secondary">Lưu</button>
             </div>
+            <div class="inline-form">
+              <div class="field">
+                <label for="geminiModel">Gemini model</label>
+                <input type="text" id="geminiModel" list="geminiModelList" autocomplete="off" placeholder="VD: gemini-3.5-flash-lite" />
+                <datalist id="geminiModelList">
+                  <option value="gemini-3.5-flash-lite"></option>
+                  <option value="gemini-2.5-flash-lite"></option>
+                  <option value="gemini-2.5-flash"></option>
+                  <option value="gemini-2.0-flash"></option>
+                </datalist>
+              </div>
+              <button id="saveGeminiModelBtn" class="btn btn-secondary">Lưu</button>
+            </div>
           </section>
 
           <section class="panel" aria-labelledby="dataTitle">
             <h2 id="dataTitle" class="panel-title">Dữ liệu</h2>
-            <div class="row-actions">
+            <p class="hint" id="menuCountHint"></p>
+            <div class="row-actions" style="margin-top: 10px;">
+              <button id="exportMenuBtn" class="btn btn-secondary"><svg class="icon"><use href="#i-download"/></svg>Xuất menu</button>
+              <button id="importMenuBtn" class="btn btn-secondary"><svg class="icon"><use href="#i-upload"/></svg>Nhập menu</button>
+              <input type="file" id="importMenuInput" accept=".json,application/json" hidden />
               <button id="exportCsvBtn" class="btn btn-secondary"><svg class="icon"><use href="#i-download"/></svg>Xuất file CSV</button>
               <button id="resetAllBtn" class="btn btn-danger">Xoá toàn bộ dữ liệu</button>
             </div>
@@ -418,8 +437,15 @@
       </header>
       <p id="chatKeyNotice" class="notice" hidden>Cần Gemini API key. <button class="link-btn" data-go="profile">Mở Hồ sơ</button></p>
       <div id="chatMessages" class="chat-messages" aria-live="polite"></div>
+      <div id="chatImagePreview" class="chat-image-preview" hidden>
+        <div id="chatImagePreviewThumb" class="chat-preview-slot"></div>
+        <span class="hint">Sẽ phân tích dinh dưỡng theo mẫu tạo món thủ công</span>
+        <button type="button" id="clearChatImageBtn" class="icon-btn" aria-label="Bỏ ảnh"><svg class="icon"><use href="#i-close"/></svg></button>
+      </div>
       <div class="chat-input">
-        <input type="text" id="chatInput" placeholder="VD: Tối nay nên ăn gì để đủ protein?" aria-label="Tin nhắn" />
+        <button type="button" id="chatImageBtn" class="icon-btn" aria-label="Chụp hoặc chọn ảnh món ăn"><svg class="icon"><use href="#i-camera"/></svg></button>
+        <input type="file" id="chatImageInput" accept="image/*" hidden />
+        <input type="text" id="chatInput" placeholder="Hỏi hoặc chụp ảnh món ăn..." aria-label="Tin nhắn" />
         <button id="sendChatBtn" class="icon-btn icon-btn-primary" aria-label="Gửi"><svg class="icon"><use href="#i-send"/></svg></button>
       </div>
     </div>
