@@ -190,13 +190,14 @@ const defaultState = {
     geminiChatbotContent: false // New: Collapse state for Gemini Chatbot
   },
   geminiApiKey: "", // New: Gemini API key
-  chatHistory: [] // New: Chat history for Gemini
+  chatHistory: [], // New: Chat history for Gemini
+  profileConfirmed: false
 };
 
 let state = loadState();
 
 // DOM refs
-const genderButtons = document.querySelectorAll(".segmented-btn[data-gender]");
+const genderButtons = document.querySelectorAll(".seg[data-gender]");
 const genderInput = document.getElementById("gender");
 const ageInput = document.getElementById("age");
 const heightInput = document.getElementById("height");
@@ -225,16 +226,17 @@ const proteinProgressEl = document.getElementById("proteinProgress");
 const carbProgressEl = document.getElementById("carbProgress");
 const fatProgressEl = document.getElementById("fatProgress");
 
-const foodSelect = document.getElementById("foodSelect");
+const foodListEl = document.getElementById("foodList");
+const foodSearchInput = document.getElementById("foodSearch");
+const foodUnitEl = document.getElementById("foodUnit");
+const addFoodSubmit = document.getElementById("addFoodSubmit");
 const foodAmountInput = document.getElementById("foodAmount");
 const foodBaseInfo = document.getElementById("foodBaseInfo");
 const foodForm = document.getElementById("foodForm");
-const foodTableBody = document.getElementById("foodTableBody");
-
-const totalCaloriesEl = document.getElementById("totalCalories");
-const totalProteinEl = document.getElementById("totalProtein");
-const totalCarbEl = document.getElementById("totalCarb");
-const totalFatEl = document.getElementById("totalFat"); // Fixed typo here
+const entryListEl = document.getElementById("entryList");
+const entryEmptyEl = document.getElementById("entryEmpty");
+const quickChipsEl = document.getElementById("quickChips");
+let selectedFoodId = null;
 
 const resetDayBtn = document.getElementById("resetDayBtn");
 const resetAllBtn = document.getElementById("resetAllBtn");
@@ -247,7 +249,7 @@ const saveUsdaKeyBtn = document.getElementById("saveUsdaKeyBtn");
 const usdaSearchInput = document.getElementById("usdaSearch");
 const usdaSearchBtn = document.getElementById("usdaSearchBtn");
 const usdaResultsSelect = document.getElementById("usdaResults");
-const addUsdaFoodBtn = document = document.getElementById("addUsdaFoodBtn");
+const addUsdaFoodBtn = document.getElementById("addUsdaFoodBtn");
 
 // Manual Food elements
 const manualFoodNameInput = document.getElementById("manualFoodName");
@@ -260,7 +262,10 @@ const manualFoodFatInput = document.getElementById("manualFoodFat");
 const manualFoodSodiumInput = document.getElementById("manualFoodSodium");
 const manualFoodCategorySelect = document.getElementById("manualFoodCategory");
 const totalSodiumEl = document.getElementById("totalSodium");
-const categoryTabs = document.querySelectorAll("#categoryTabs .segmented-btn");
+const categoryTabs = document.querySelectorAll("#categoryTabs .seg");
+const manualFoodPasteInput = document.getElementById("manualFoodPaste");
+const parseManualFoodBtn = document.getElementById("parseManualFoodBtn");
+const parseAndAddFoodBtn = document.getElementById("parseAndAddFoodBtn");
 const addManualFoodBtn = document.getElementById("addManualFoodBtn");
 
 
@@ -283,11 +288,35 @@ const refreshChatBtn = document.getElementById("refreshChatBtn"); // New: Refres
 
 
 // Calendar elements
-const selectedDateDisplayEl = document.getElementById("selectedDateDisplay");
 const currentMonthYearEl = document.getElementById("currentMonthYear");
 const prevMonthBtn = document.getElementById("prevMonthBtn");
 const nextMonthBtn = document.getElementById("nextMonthBtn");
 const calendarDaysGrid = document.getElementById("calendarDaysGrid");
+
+// New UI shell elements (Lịch bloc)
+const dateSheetEl = document.getElementById("dateSheet");
+const sheetMonthEl = document.getElementById("sheetMonth");
+const sheetDayEl = document.getElementById("sheetDay");
+const sheetWeekdayEl = document.getElementById("sheetWeekday");
+const prevDayBtn = document.getElementById("prevDayBtn");
+const nextDayBtn = document.getElementById("nextDayBtn");
+const goTodayBtn = document.getElementById("goTodayBtn");
+const remainingLabelEl = document.getElementById("remainingLabel");
+const remainingValueEl = document.getElementById("remainingValue");
+const firstRunCardEl = document.getElementById("firstRunCard");
+const addFoodDialog = document.getElementById("addFoodDialog");
+const addFoodDateEl = document.getElementById("addFoodDate");
+const chatDialog = document.getElementById("chatDialog");
+const chatKeyNoticeEl = document.getElementById("chatKeyNotice");
+const confirmDialog = document.getElementById("confirmDialog");
+const confirmTextEl = document.getElementById("confirmText");
+const confirmOkBtn = document.getElementById("confirmOk");
+const toastEl = document.getElementById("toast");
+const toastTextEl = document.getElementById("toastText");
+const toastActionBtn = document.getElementById("toastAction");
+const tabButtons = document.querySelectorAll(".tabbar .tab");
+const viewSections = document.querySelectorAll("main .view");
+const fabAddBtn = document.querySelector(".fab-add");
 
 let usdaApiKey = loadUsdaKey();
 let geminiApiKey = loadGeminiKey(); // New: Load Gemini key
@@ -432,8 +461,10 @@ tdeeForm.addEventListener("submit", (e) => {
   updateProfileFromInputs();
   calculateTDEEAndUpdateState();
   applyMacroFromPerKg();
+  state.profileConfirmed = true;
   renderAll();
   saveState();
+  showToast(`Đã lưu. Mục tiêu mới: ${state.profile.targetCalories.toLocaleString("vi-VN")} kcal/ngày`);
 });
 
 applyMacroBtn.addEventListener("click", (e) => {
@@ -442,6 +473,7 @@ applyMacroBtn.addEventListener("click", (e) => {
   applyMacroFromPerKg();
   renderAll();
   saveState();
+  showToast("Đã áp dụng macro mới");
 });
 
 function updateProfileFromInputs() {
@@ -537,80 +569,210 @@ function renderMacro() {
   const c = currentDayTotals.carb;
   const f = currentDayTotals.fat;
 
-  caloriesSummaryEl.textContent = `${Math.round(cals)} / ${Math.round(tCals)} kcal`;
-  proteinSummaryEl.textContent = `${Math.round(p)} / ${Math.round(tP)} g`;
-  carbSummaryEl.textContent = `${Math.round(c)} / ${Math.round(tC)} g`;
-  fatSummaryEl.textContent = `${Math.round(f)} / ${Math.round(tF)} g`;
+  const fmt = (n) => Math.round(n).toLocaleString("vi-VN");
+  caloriesSummaryEl.textContent = `Đã ăn ${fmt(cals)} / ${fmt(tCals)} kcal`;
+  const remaining = Math.round(tCals - cals);
+  const over = remaining < 0;
+  remainingLabelEl.textContent = over ? "Vượt mục tiêu" : "Còn lại";
+  remainingValueEl.textContent = fmt(Math.abs(remaining));
+  dateSheetEl.classList.toggle("is-over", over);
 
-  const calPerc = tCals > 0 ? Math.min(100, (cals / tCals) * 100) : 0;
-  const pPerc = tP > 0 ? Math.min(100, (p / tP) * 100) : 0;
-  const cPerc = tC > 0 ? Math.min(100, (c / tC) * 100) : 0;
-  const fPerc = tF > 0 ? Math.min(100, (f / tF) * 100) : 0;
+  const setMacro = (summaryEl, progressEl, value, target) => {
+    summaryEl.textContent = `${fmt(value)} / ${fmt(target)} g`;
+    progressEl.style.width = `${target > 0 ? Math.min(100, (value / target) * 100) : 0}%`;
+    summaryEl.closest(".macro").classList.toggle("is-over", target > 0 && value > target * 1.1);
+  };
+  setMacro(proteinSummaryEl, proteinProgressEl, p, tP);
+  setMacro(carbSummaryEl, carbProgressEl, c, tC);
+  setMacro(fatSummaryEl, fatProgressEl, f, tF);
 
-  caloriesProgressEl.style.width = `${calPerc}%`;
-  proteinProgressEl.style.width = `${pPerc}%`;
-  carbProgressEl.style.width = `${cPerc}%`;
-  fatProgressEl.style.width = `${fPerc}%`;
+  caloriesProgressEl.style.width = `${tCals > 0 ? Math.min(100, (cals / tCals) * 100) : 0}%`;
 }
 
-function populateFoodSelect(selectId) {
-  foodSelect.innerHTML = "";
-  categoryTabs.forEach((b) => b.classList.toggle("active", b.dataset.category === activeCategory));
-  const list = FOOD_DATABASE.filter((f) => normalizeFood(f).category === activeCategory);
+function isFrequentFood(f) {
+  return (foodUsage[f.id] || 0) >= FREQUENT_THRESHOLD;
+}
+
+function sortFoods(list) {
   const usage = (f) => foodUsage[f.id] || 0;
-  const isFreq = (f) => usage(f) >= FREQUENT_THRESHOLD;
-  list.sort((a, b) => {
-    const fa = isFreq(a), fb = isFreq(b);
+  return list.sort((a, b) => {
+    const fa = isFrequentFood(a), fb = isFrequentFood(b);
     if (fa !== fb) return fa ? -1 : 1;
     if (fa && fb && usage(a) !== usage(b)) return usage(b) - usage(a);
     return a.name.localeCompare(b.name, "vi");
   });
-  list.forEach((food, index) => {
-    const option = document.createElement("option");
-    option.value = food.id;
-    const freq = isFreq(food);
-    option.textContent = `${freq ? "⭐ " : ""}${food.name} (${food.baseAmount}${food.unit} ~ ${food.calories} kcal)${freq ? ` · ${usage(food)} lần` : ""}`;
-    if (freq) { option.style.fontWeight = "700"; option.style.backgroundColor = "#fef3c7"; option.style.color = "#92400e"; }
-    if (index === 0) option.selected = true;
-    foodSelect.appendChild(option);
+}
+
+function svgIcon(id) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", "icon");
+  svg.setAttribute("aria-hidden", "true");
+  const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+  use.setAttribute("href", `#${id}`);
+  svg.appendChild(use);
+  return svg;
+}
+
+function populateFoodSelect(selectId) {
+  const q = normalizeVi(foodSearchInput.value || "");
+  categoryTabs.forEach((b) => {
+    const on = !q && b.dataset.category === activeCategory;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-selected", String(on));
   });
-  if (selectId && list.some((f) => f.id === selectId)) foodSelect.value = selectId;
+
+  const all = FOOD_DATABASE.map(normalizeFood);
+  const list = sortFoods(q ? all.filter((f) => normalizeVi(f.name).includes(q)) : all.filter((f) => f.category === activeCategory));
+
+  if (selectId) selectedFoodId = selectId;
+  if (!list.some((f) => f.id === selectedFoodId)) selectedFoodId = list.length ? list[0].id : null;
+
+  foodListEl.innerHTML = "";
   if (!list.length) {
-    const o = document.createElement("option");
-    o.value = "";
-    o.textContent = "(Chưa có món trong nhóm này)";
-    foodSelect.appendChild(o);
+    const li = document.createElement("li");
+    li.className = "food-empty";
+    li.textContent = q
+      ? `Không có món nào khớp “${foodSearchInput.value.trim()}”. Thử tìm trên USDA hoặc tạo món thủ công bên dưới.`
+      : "Chưa có món trong nhóm này. Tạo món thủ công bên dưới.";
+    foodListEl.appendChild(li);
   }
+
+  list.forEach((food) => {
+    const li = document.createElement("li");
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "food-item";
+    btn.setAttribute("role", "option");
+    btn.setAttribute("aria-selected", String(food.id === selectedFoodId));
+    btn.dataset.id = food.id;
+
+    const name = document.createElement("span");
+    name.className = "fi-name";
+    if (isFrequentFood(food)) name.appendChild(svgIcon("i-star"));
+    name.appendChild(document.createTextNode(food.name));
+    if (q) {
+      const tag = document.createElement("span");
+      tag.className = "fi-tag";
+      tag.textContent = CATEGORY_LABELS[food.category];
+      name.appendChild(tag);
+    }
+
+    const sub = document.createElement("span");
+    sub.className = "fi-sub";
+    sub.textContent = `${food.baseAmount}${food.unit} · P ${food.protein} · C ${food.carb} · F ${food.fat}`;
+
+    const kcal = document.createElement("span");
+    kcal.className = "fi-kcal";
+    kcal.textContent = `${food.calories} kcal`;
+
+    btn.append(name, sub, kcal);
+    btn.addEventListener("click", () => {
+      selectedFoodId = food.id;
+      foodAmountInput.value = food.baseAmount;
+      foodListEl.querySelectorAll(".food-item").forEach((el) => el.setAttribute("aria-selected", String(el.dataset.id === food.id)));
+      updateFoodBaseInfo();
+    });
+    li.appendChild(btn);
+    foodListEl.appendChild(li);
+  });
   updateFoodBaseInfo();
 }
 
 categoryTabs.forEach((btn) => {
   btn.addEventListener("click", () => {
     activeCategory = btn.dataset.category;
+    foodSearchInput.value = "";
     populateFoodSelect();
   });
 });
 
+foodSearchInput.addEventListener("input", () => populateFoodSelect());
+
 function showFoodCategory(food) {
   activeCategory = food.category;
+  foodSearchInput.value = "";
   populateFoodSelect(food.id);
+  foodAmountInput.value = food.baseAmount;
+  updateFoodBaseInfo();
 }
 
 function updateFoodBaseInfo() {
   const food = getSelectedFood();
+  addFoodSubmit.disabled = !food;
   if (!food) {
-    foodBaseInfo.textContent = "Chọn một món ăn để xem thông tin.";
+    foodBaseInfo.textContent = "Chọn một món để xem dinh dưỡng.";
+    foodUnitEl.textContent = "g";
     return;
   }
-  foodBaseInfo.textContent = `${food.baseAmount}${food.unit} ~ ${food.calories} kcal | P: ${food.protein}g, C: ${food.carb}g, F: ${food.fat}g, Na: ${food.sodium || 0}mg`;
+  foodUnitEl.textContent = String(food.unit).split(" ")[0] || "g";
+  const amount = Number(foodAmountInput.value) || 0;
+  const r = amount / food.baseAmount;
+  foodBaseInfo.textContent = "";
+  const strong = document.createElement("strong");
+  strong.textContent = `${Math.round(food.calories * r)} kcal`;
+  foodBaseInfo.append(
+    strong,
+    document.createTextNode(` · P ${round1(food.protein * r)}g · C ${round1(food.carb * r)}g · F ${round1(food.fat * r)}g · Na ${Math.round((food.sodium || 0) * r)}mg`)
+  );
 }
 
 function getSelectedFood() {
-  const id = foodSelect.value;
-  return FOOD_DATABASE.find((f) => f.id === id);
+  return FOOD_DATABASE.find((f) => f.id === selectedFoodId);
 }
 
-foodSelect.addEventListener("change", updateFoodBaseInfo);
+foodAmountInput.addEventListener("input", updateFoodBaseInfo);
+
+document.querySelectorAll("[data-step]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const next = Math.max(1, round1((Number(foodAmountInput.value) || 0) + Number(btn.dataset.step)));
+    foodAmountInput.value = next;
+    updateFoodBaseInfo();
+  });
+});
+
+document.querySelectorAll("[data-amount]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    foodAmountInput.value = btn.dataset.amount;
+    updateFoodBaseInfo();
+  });
+});
+
+function addEntryForFood(food, amount) {
+  const ratio = amount / food.baseAmount;
+  const entry = {
+    id: `${Date.now()}_${Math.random().toString(16).slice(2, 8)}`,
+    foodId: food.id,
+    name: food.name,
+    amount,
+    calories: food.calories * ratio,
+    protein: food.protein * ratio,
+    carb: food.carb * ratio,
+    fat: food.fat * ratio,
+    sodium: (food.sodium || 0) * ratio
+  };
+
+  foodUsage[food.id] = (foodUsage[food.id] || 0) + 1;
+  saveFoodUsage();
+
+  const date = state.currentDate;
+  if (!state.foodEntries[date]) state.foodEntries[date] = [];
+  state.foodEntries[date].push(entry);
+  recalcTotals();
+  renderAll();
+  saveState();
+
+  showToast(`Đã thêm ${food.name} · ${Math.round(entry.calories)} kcal`, {
+    actionLabel: "Hoàn tác",
+    onAction: () => {
+      state.foodEntries[date] = (state.foodEntries[date] || []).filter((x) => x.id !== entry.id);
+      foodUsage[food.id] = Math.max(0, (foodUsage[food.id] || 1) - 1);
+      saveFoodUsage();
+      recalcTotals();
+      renderAll();
+      saveState();
+    }
+  });
+}
 
 foodForm.addEventListener("submit", (e) => {
   e.preventDefault();
@@ -618,60 +780,49 @@ foodForm.addEventListener("submit", (e) => {
   if (!food) return;
 
   const amount = round1(Number(foodAmountInput.value));
-  if (!amount || amount <= 0) return;
-
-  const ratio = amount / food.baseAmount;
-
-  const calories = food.calories * ratio;
-  const protein = food.protein * ratio;
-  const carb = food.carb * ratio;
-  const fat = food.fat * ratio;
-  const sodium = (food.sodium || 0) * ratio;
-
-  const entry = {
-    id: `${Date.now()}_${Math.random().toString(16).slice(2, 8)}`,
-    foodId: food.id,
-    name: food.name,
-    amount,
-    calories,
-    protein,
-    carb,
-    fat,
-    sodium
-  };
-
-  foodUsage[food.id] = (foodUsage[food.id] || 0) + 1;
-  saveFoodUsage();
-
-  // Add to foodEntries for the current selected date
-  if (!state.foodEntries[state.currentDate]) {
-    state.foodEntries[state.currentDate] = [];
+  if (!amount || amount <= 0) {
+    foodAmountInput.classList.add("invalid");
+    foodAmountInput.focus();
+    return;
   }
-  state.foodEntries[state.currentDate].push(entry);
+  foodAmountInput.classList.remove("invalid");
+  closeDialog(addFoodDialog);
+  addEntryForFood(food, amount);
+});
+
+resetDayBtn.addEventListener("click", async () => {
+  const date = state.currentDate;
+  const backup = state.foodEntries[date] || [];
+  if (!backup.length) return;
+  if (!(await confirmAction(`Xoá ${backup.length} món của ngày ${formatDate(date)}?`, "Xoá cả ngày"))) return;
+  state.foodEntries[date] = [];
   recalcTotals();
   renderAll();
   saveState();
-  populateFoodSelect(food.id);
+  showToast("Đã xoá các món trong ngày", {
+    actionLabel: "Hoàn tác",
+    onAction: () => {
+      state.foodEntries[date] = backup;
+      recalcTotals();
+      renderAll();
+      saveState();
+    }
+  });
 });
 
-resetDayBtn.addEventListener("click", () => {
-  if (!confirm(`Xóa toàn bộ món đã ăn của ngày ${formatDate(state.currentDate)}?`)) return;
-  state.foodEntries[state.currentDate] = [];
-  recalcTotals();
-  renderAll();
-  saveState();
-});
-
-resetAllBtn.addEventListener("click", () => {
-  if (!confirm("Reset toàn bộ dữ liệu (thông tin, macro, món ăn)?")) return;
+resetAllBtn.addEventListener("click", async () => {
+  if (!(await confirmAction("Xoá toàn bộ hồ sơ, macro, món đã ăn và cân nặng? Không thể hoàn tác.", "Xoá hết"))) return;
   state = structuredClone(defaultState);
-  // Re-initialize current date and calendar view date to today after reset
   state.currentDate = getLocalISOString(new Date());
   state.calendarViewDate = getLocalISOString(new Date());
   syncInputsFromState();
+  calculateTDEEAndUpdateState();
+  applyMacroFromPerKg();
   recalcTotals();
   renderAll();
   saveState();
+  showView("today");
+  showToast("Đã xoá toàn bộ dữ liệu");
 });
 
 // USDA API handling
@@ -680,13 +831,13 @@ saveUsdaKeyBtn.addEventListener("click", () => {
   usdaApiKey = key;
   saveUsdaKey(key);
   updateUsdaStatus();
-  alert("Đã lưu USDA API key (chỉ lưu trên trình duyệt của bạn).");
+  showToast(key ? "Đã lưu USDA API key" : "Đã xoá USDA API key");
 });
 
 usdaSearchBtn.addEventListener("click", async () => {
   const userQuery = (usdaSearchInput.value || "").trim();
   if (!usdaApiKey) {
-    alert("Bạn cần nhập USDA API key trước.");
+    showToast("Cần USDA API key. Mở Hồ sơ để thêm.", { error: true, actionLabel: "Mở Hồ sơ", onAction: () => { closeDialog(addFoodDialog); showView("profile"); usdaApiKeyInput.focus(); } });
     return;
   }
   if (!userQuery) return;
@@ -770,14 +921,141 @@ addUsdaFoodBtn.addEventListener("click", () => {
     FOOD_DATABASE.push(newFood);
     saveCustomFoodsToStorage();
     showFoodCategory(newFood);
-    alert(`Đã thêm "${newFood.name}" (100g) vào danh sách thức ăn.`);
+    showToast(`Đã lưu "${newFood.name}" (100g) vào danh sách món`);
   } else {
-    alert("Món này đã có trong danh sách.");
+    showToast("Món này đã có trong danh sách");
   }
 });
 
 // Manual Food handling
-addManualFoodBtn.addEventListener("click", () => {
+function parseDecimal(str) {
+  const m = String(str).match(/(\d+(?:[.,]\d+)?)/);
+  return m ? Number(m[1].replace(",", ".")) : null;
+}
+
+function detectFoodCategory(raw) {
+  const norm = normalizeVi(raw);
+  if (!norm) return null;
+  if (/\b(rau|cu|qua|trai cay|salad|nam|veg|vegetable|fruit)\b/.test(norm)) return "veg";
+  if (/\b(gia vi|sot|nuoc cham|nuoc mam|tuong|dau|muoi|duong|bo|spice|sauce|condiment|seasoning)\b/.test(norm)) return "spice";
+  if (/\b(tinh bot|carb|com|gao|banh|mi|bun|pho|khoai|yen mach|ngu coc)\b/.test(norm)) return "carb";
+  if (/\b(dam|protein|thit|ca|trung|sua|dau hu|hai san|ga|heo|tom|muc)\b/.test(norm)) return "protein";
+  return null;
+}
+
+function parseManualFoodText(raw) {
+  const lines = String(raw || "")
+    .split(/\r?\n/)
+    .map((l) => l.replace(/^[\s\-•*·]+/, "").trim())
+    .filter(Boolean);
+
+  if (!lines.length) return null;
+
+  const result = {
+    name: "",
+    category: null,
+    baseAmount: 100,
+    unit: "g",
+    calories: 0,
+    protein: 0,
+    carb: 0,
+    fat: 0,
+    sodium: 0,
+    matchedFields: 0
+  };
+
+  for (const line of lines) {
+    const colonIdx = line.indexOf(":");
+    const hasColon = colonIdx > 0;
+    const rawKey = hasColon ? line.slice(0, colonIdx).trim() : "";
+    const rawVal = hasColon ? line.slice(colonIdx + 1).trim() : line;
+    const key = normalizeVi(rawKey);
+    const fullNorm = normalizeVi(line);
+
+    if (hasColon && /^(ten|ten mon|mon|name|food)$/.test(key)) {
+      result.name = rawVal;
+      continue;
+    }
+    if (hasColon && /^(loai|nhom|danh muc|phan loai|category|type)$/.test(key)) {
+      const cat = detectFoodCategory(rawVal);
+      if (cat) { result.category = cat; result.matchedFields++; }
+      continue;
+    }
+    if (hasColon && /^(luong|khau phan|dinh luong|khoi luong|serving|amount|weight)$/.test(key)) {
+      const num = parseDecimal(rawVal);
+      if (num && num > 0) {
+        result.baseAmount = num;
+        const unitMatch = rawVal.replace(/(\d+(?:[.,]\d+)?)/, "").trim();
+        if (unitMatch) result.unit = unitMatch;
+        result.matchedFields++;
+      }
+      continue;
+    }
+    if (/^(calories|calorie|calo|kcal|nang luong|energy)\b/.test(key || fullNorm)) {
+      const num = parseDecimal(rawVal);
+      if (num !== null) { result.calories = num; result.matchedFields++; }
+      continue;
+    }
+    if (/^(protein|chat dam|dam)\b/.test(key || fullNorm)) {
+      const num = parseDecimal(rawVal);
+      if (num !== null) { result.protein = num; result.matchedFields++; }
+      continue;
+    }
+    if (/^(carbonhydrate|carbohydrate|carbohydrates|carbs|carb|tinh bot|duong bot|glucid)\b/.test(key || fullNorm)) {
+      const num = parseDecimal(rawVal);
+      if (num !== null) { result.carb = num; result.matchedFields++; }
+      continue;
+    }
+    if (/^(fat|chat beo|beo|lipid)\b/.test(key || fullNorm)) {
+      const num = parseDecimal(rawVal);
+      if (num !== null) { result.fat = num; result.matchedFields++; }
+      continue;
+    }
+    if (/^(natri|sodium|na|muoi)\b/.test(key || fullNorm)) {
+      const num = parseDecimal(rawVal);
+      if (num !== null) {
+        const isGramsOnly = /\bg\b/i.test(rawVal) && !/\bmg\b/i.test(rawVal);
+        result.sodium = isGramsOnly ? round1(num * 1000) : num;
+        result.matchedFields++;
+      }
+      continue;
+    }
+
+    if (!result.name && !hasColon) {
+      const amtMatch = line.match(/\((\d+(?:[.,]\d+)?)\s*([a-zA-ZÀ-ỹ]+)\)\s*$/);
+      if (amtMatch) {
+        const num = Number(amtMatch[1].replace(",", "."));
+        if (num > 0) {
+          result.baseAmount = num;
+          result.unit = amtMatch[2];
+        }
+        result.name = line.slice(0, amtMatch.index).trim();
+      } else {
+        result.name = line;
+      }
+    }
+  }
+
+  if (!result.category) {
+    result.category = detectFoodCategory(result.name) || (result.protein >= result.carb ? "protein" : "carb");
+  }
+
+  return result;
+}
+
+function applyParsedManualFood(parsed) {
+  manualFoodNameInput.value = parsed.name;
+  manualFoodBaseAmountInput.value = String(parsed.baseAmount);
+  manualFoodUnitInput.value = parsed.unit;
+  manualFoodCategorySelect.value = parsed.category;
+  manualFoodCaloriesInput.value = String(parsed.calories);
+  manualFoodProteinInput.value = String(parsed.protein);
+  manualFoodCarbInput.value = String(parsed.carb);
+  manualFoodFatInput.value = String(parsed.fat);
+  manualFoodSodiumInput.value = String(parsed.sodium);
+}
+
+function saveManualFoodFromInputs() {
   const name = manualFoodNameInput.value.trim();
   const baseAmount = Number(manualFoodBaseAmountInput.value);
   const unit = manualFoodUnitInput.value.trim();
@@ -789,12 +1067,12 @@ addManualFoodBtn.addEventListener("click", () => {
   const category = manualFoodCategorySelect.value;
 
   if (!name || !baseAmount || baseAmount <= 0 || !unit) {
-    alert("Vui lòng nhập đầy đủ Tên món, Lượng cơ bản và Đơn vị.");
-    return;
+    showToast("Nhập đủ tên món, lượng cơ bản và đơn vị", { error: true });
+    return false;
   }
   if (isNaN(calories) || isNaN(protein) || isNaN(carb) || isNaN(fat) || calories < 0 || protein < 0 || carb < 0 || fat < 0 || isNaN(sodium) || sodium < 0) {
-    alert("Calo, Protein, Carb, Fat, Natri phải là số không âm.");
-    return;
+    showToast("Calo, protein, carb, fat, natri phải là số không âm", { error: true });
+    return false;
   }
 
   const id = `manual_${Date.now()}`;
@@ -816,8 +1094,8 @@ addManualFoodBtn.addEventListener("click", () => {
     FOOD_DATABASE.push(newFood);
     saveCustomFoodsToStorage();
     showFoodCategory(newFood);
-    alert(`Đã thêm món "${newFood.name}" vào danh sách thức ăn.`);
-    // Clear inputs
+    showToast(`Đã lưu "${newFood.name}" vào nhóm ${CATEGORY_LABELS[category]}`);
+    manualFoodPasteInput.value = "";
     manualFoodNameInput.value = "";
     manualFoodBaseAmountInput.value = "100";
     manualFoodUnitInput.value = "g";
@@ -826,10 +1104,43 @@ addManualFoodBtn.addEventListener("click", () => {
     manualFoodCarbInput.value = "0";
     manualFoodFatInput.value = "0";
     manualFoodSodiumInput.value = "0";
-  } else {
-    alert("Món này (với lượng và đơn vị tương tự) đã có trong danh sách.");
+    return true;
   }
+  showToast("Món này (cùng lượng và đơn vị) đã có trong danh sách");
+  return false;
+}
+
+manualFoodPasteInput.addEventListener("paste", () => {
+  setTimeout(() => {
+    const parsed = parseManualFoodText(manualFoodPasteInput.value);
+    if (parsed && (parsed.name || parsed.matchedFields > 0)) {
+      applyParsedManualFood(parsed);
+      showToast(`Đã nhận diện "${parsed.name || "món mới"}" · ${CATEGORY_LABELS[parsed.category]}`);
+    }
+  }, 0);
 });
+
+parseManualFoodBtn.addEventListener("click", () => {
+  const parsed = parseManualFoodText(manualFoodPasteInput.value);
+  if (!parsed || (!parsed.name && parsed.matchedFields === 0)) {
+    showToast("Chưa nhận diện được thông tin món ăn", { error: true });
+    return;
+  }
+  applyParsedManualFood(parsed);
+  showToast(`Đã điền "${parsed.name || "món mới"}" vào form (${CATEGORY_LABELS[parsed.category]})`);
+});
+
+parseAndAddFoodBtn.addEventListener("click", () => {
+  const parsed = parseManualFoodText(manualFoodPasteInput.value);
+  if (!parsed || !parsed.name) {
+    showToast("Cần có tên món ở dòng đầu hoặc dạng 'Tên món: ...'", { error: true });
+    return;
+  }
+  applyParsedManualFood(parsed);
+  saveManualFoodFromInputs();
+});
+
+addManualFoodBtn.addEventListener("click", saveManualFoodFromInputs);
 
 
 // USDA helpers
@@ -955,76 +1266,82 @@ function recalcTotals() {
 }
 
 function renderFoodList() {
-  foodTableBody.innerHTML = "";
-  const currentDayFoodEntries = state.foodEntries[state.currentDate] || [];
-  totalSodiumEl.textContent = `${Math.round(currentDayFoodEntries.reduce((s, e) => s + (e.sodium || 0), 0))} mg`;
+  entryListEl.innerHTML = "";
+  const date = state.currentDate;
+  const entries = state.foodEntries[date] || [];
+  totalSodiumEl.textContent = `${Math.round(entries.reduce((s, e) => s + (e.sodium || 0), 0)).toLocaleString("vi-VN")} mg`;
+  resetDayBtn.hidden = entries.length === 0;
+  entryEmptyEl.hidden = entries.length > 0;
 
-  if (currentDayFoodEntries.length === 0) {
-    const tr = document.createElement("tr");
-    const td = document.createElement("td");
-    td.colSpan = 8;
-    td.textContent = `Chưa có món ăn nào cho ngày ${formatDate(state.currentDate)}.`;
-    td.style.textAlign = "center";
-    td.style.color = "#9ca3af";
-    td.style.fontSize = "0.8rem";
-    td.style.padding = "10px 6px";
-    tr.appendChild(td);
-    foodTableBody.appendChild(tr);
+  if (entries.length === 0) {
+    renderQuickChips();
     return;
   }
 
-  currentDayFoodEntries.forEach((e) => {
-    const tr = document.createElement("tr");
+  entries.forEach((e, index) => {
+    const li = document.createElement("li");
+    li.className = "entry";
 
-    const tdName = document.createElement("td");
-    tdName.textContent = e.name;
-    tr.appendChild(tdName);
+    const name = document.createElement("span");
+    name.className = "entry-name";
+    name.textContent = e.name;
 
-    const tdAmount = document.createElement("td");
-    tdAmount.textContent = `${round1(e.amount)} g`;
-    tr.appendChild(tdAmount);
+    const sub = document.createElement("span");
+    sub.className = "entry-sub";
+    sub.textContent = `${round1(e.amount)} g · `;
+    [["p", "P", e.protein], ["c", "C", e.carb], ["f", "F", e.fat]].forEach(([cls, label, val], i) => {
+      const b = document.createElement("b");
+      b.className = cls;
+      b.textContent = `${label} ${Math.round(val)}`;
+      sub.appendChild(b);
+      if (i < 2) sub.appendChild(document.createTextNode(" · "));
+    });
 
-    const tdCal = document.createElement("td");
-    tdCal.textContent = Math.round(e.calories);
-    tr.appendChild(tdCal);
+    const kcal = document.createElement("span");
+    kcal.className = "entry-kcal";
+    kcal.textContent = Math.round(e.calories).toLocaleString("vi-VN");
+    const small = document.createElement("small");
+    small.textContent = "kcal";
+    kcal.appendChild(small);
 
-    const tdP = document.createElement("td");
-    tdP.textContent = Math.round(e.protein);
-    tr.appendChild(tdP);
-
-    const tdC = document.createElement("td");
-    tdC.textContent = Math.round(e.carb);
-    tr.appendChild(tdC);
-
-    const tdF = document.createElement("td");
-    tdF.textContent = Math.round(e.fat);
-    tr.appendChild(tdF);
-
-    const tdNa = document.createElement("td");
-    tdNa.textContent = Math.round(e.sodium || 0);
-    tr.appendChild(tdNa);
-
-    const tdAction = document.createElement("td");
-    const delBtn = document.createElement("button");
-    delBtn.textContent = "Xóa";
-    delBtn.className = "btn btn-outline small danger";
-    delBtn.addEventListener("click", () => {
-      state.foodEntries[state.currentDate] = state.foodEntries[state.currentDate].filter((x) => x.id !== e.id);
+    const del = document.createElement("button");
+    del.className = "icon-btn";
+    del.setAttribute("aria-label", `Xoá ${e.name}`);
+    del.appendChild(svgIcon("i-trash"));
+    del.addEventListener("click", () => {
+      state.foodEntries[date] = (state.foodEntries[date] || []).filter((x) => x.id !== e.id);
       recalcTotals();
       renderAll();
       saveState();
+      showToast(`Đã xoá ${e.name}`, {
+        actionLabel: "Hoàn tác",
+        onAction: () => {
+          const list = state.foodEntries[date] || (state.foodEntries[date] = []);
+          list.splice(Math.min(index, list.length), 0, e);
+          recalcTotals();
+          renderAll();
+          saveState();
+        }
+      });
     });
-    tdAction.appendChild(delBtn);
-    tr.appendChild(tdAction);
 
-    foodTableBody.appendChild(tr);
+    li.append(name, kcal, del, sub);
+    entryListEl.appendChild(li);
   });
+}
 
-  const currentDayTotals = state.dailyTotals[state.currentDate] || { calories: 0, protein: 0, carb: 0, fat: 0 };
-  totalCaloriesEl.textContent = `${currentDayTotals.calories} kcal`;
-  totalProteinEl.textContent = `${currentDayTotals.protein} g`;
-  totalCarbEl.textContent = `${currentDayTotals.carb} g`;
-  totalFatEl.textContent = `${currentDayTotals.fat} g`;
+function renderQuickChips() {
+  quickChipsEl.innerHTML = "";
+  const frequent = sortFoods(FOOD_DATABASE.filter(isFrequentFood)).slice(0, 4);
+  frequent.forEach((food) => {
+    const chip = document.createElement("button");
+    chip.className = "chip";
+    chip.appendChild(svgIcon("i-plus"));
+    chip.appendChild(document.createTextNode(`${food.name} · ${food.baseAmount}${String(food.unit).split(" ")[0]}`));
+    chip.addEventListener("click", () => addEntryForFood(food, food.baseAmount));
+    quickChipsEl.appendChild(chip);
+  });
+  quickChipsEl.hidden = frequent.length === 0;
 }
 
 function saveState() {
@@ -1061,7 +1378,8 @@ function loadState() {
       calendarViewDate: parsed.calendarViewDate || defaultState.calendarViewDate,
       collapseStates: { ...defaultState.collapseStates, ...(parsed.collapseStates || {}) }, // Load collapse states
       geminiApiKey: parsed.geminiApiKey || "", // New: Load Gemini API key
-      chatHistory: parsed.chatHistory || [] // New: Load chat history
+      chatHistory: parsed.chatHistory || [], // New: Load chat history
+      profileConfirmed: parsed.profileConfirmed ?? Boolean(parsed.profile && parsed.profile.tdee > 0)
     };
 
     return loadedState;
@@ -1107,17 +1425,10 @@ function syncInputsFromState() {
   updateGeminiStatus(); // New: Update Gemini status
 }
 
-function renderTotalsSummaryOnly() {
-  const currentDayTotals = state.dailyTotals[state.currentDate] || { calories: 0, protein: 0, carb: 0, fat: 0 };
-  totalCaloriesEl.textContent = `${currentDayTotals.calories} kcal`;
-  totalProteinEl.textContent = `${currentDayTotals.protein} g`;
-  totalCarbEl.textContent = `${currentDayTotals.carb} g`;
-  totalFatEl.textContent = `${currentDayTotals.fat} g`;
-}
-
 // Render daily nutrition and weight bar chart
 function renderDailyChart() {
   dailyChartContainer.innerHTML = "";
+  dailyChartContainer.classList.remove("is-empty");
 
   const datesWithData = Object.keys(state.dailyTotals).filter(date => {
     const dayData = state.dailyTotals[date];
@@ -1131,15 +1442,10 @@ function renderDailyChart() {
   const last7AllDates = sortedAllDates.slice(Math.max(0, sortedAllDates.length - 7));
 
   if (last7AllDates.length === 0) {
+    dailyChartContainer.classList.add("is-empty");
     dailyChartContainer.textContent = "Chưa có dữ liệu dinh dưỡng hoặc cân nặng hàng ngày.";
-    dailyChartContainer.style.justifyContent = "center";
-    dailyChartContainer.style.alignItems = "center";
-    dailyChartContainer.style.color = "#9ca3af";
     return;
   }
-  dailyChartContainer.style.justifyContent = "flex-start";
-  dailyChartContainer.style.alignItems = "flex-end";
-  dailyChartContainer.style.color = "var(--text)";
 
   let maxTotalMacroCals = 0;
   let maxWeight = 0;
@@ -1290,7 +1596,7 @@ function renderDailyChart() {
       line.setAttribute("y1", prevDotCenter.y);
       line.setAttribute("x2", currentDotCenter.x);
       line.setAttribute("y2", currentDotCenter.y);
-      line.setAttribute("stroke", "var(--danger)");
+      line.setAttribute("stroke", "var(--ink)");
       line.setAttribute("stroke-width", "2");
       svg.appendChild(line);
 
@@ -1330,13 +1636,15 @@ function renderDailyWeightInput() {
 saveDailyWeightBtn.addEventListener("click", () => {
   const weight = Number(dailyWeightInput.value);
   if (isNaN(weight) || weight <= 0) {
-    alert("Vui lòng nhập cân nặng hợp lệ (số dương).");
+    dailyWeightInput.classList.add("invalid");
+    showToast("Nhập cân nặng là số dương, VD: 65.2", { error: true });
     return;
   }
   state.dailyWeight[state.currentDate] = weight;
   saveState();
   renderAll(); // Re-render to update display
-  alert(`Đã lưu cân nặng ${weight} kg cho ngày ${formatDate(state.currentDate)}.`);
+  dailyWeightInput.classList.remove("invalid");
+  showToast(`Đã lưu ${weight} kg cho ngày ${formatDate(state.currentDate)}`);
 });
 
 // New: Function to export data to CSV
@@ -1421,9 +1729,9 @@ function exportDataToCsv() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-    alert("Dữ liệu đã được xuất ra file CSV!");
+    showToast("Đã xuất file CSV");
   } else {
-    alert("Trình duyệt của bạn không hỗ trợ tải file trực tiếp. Vui lòng sao chép nội dung CSV thủ công.");
+    showToast("Trình duyệt không hỗ trợ tải file. Nội dung CSV đã ghi ra console.", { error: true });
     console.log(csvContent); // Log to console for manual copy
   }
 }
@@ -1445,7 +1753,6 @@ function renderCalendar() {
   const month = viewDate.getMonth(); // 0-indexed
 
   currentMonthYearEl.textContent = `${MONTH_NAMES[month]} ${year}`;
-  selectedDateDisplayEl.textContent = `(${formatDate(state.currentDate)})`;
 
   // Get the first day of the month (0 = Sunday, 1 = Monday, ..., 6 = Saturday)
   // We want Monday to be the first day of the week, so adjust
@@ -1468,14 +1775,24 @@ function renderCalendar() {
   }
 
   // Add days of current month
+  const targetCals = state.macroSettings.targetCalories || state.profile.targetCalories || 0;
   for (let i = 1; i <= daysInMonth; i++) {
     const currentDayDate = new Date(year, month, i);
-    const dayISO = getLocalISOString(currentDayDate); // Use local ISO string
+    const dayISO = getLocalISOString(currentDayDate);
     const isToday = dayISO === todayISO;
     const isSelected = dayISO === state.currentDate;
-    const hasData = !!state.dailyTotals[dayISO] && state.dailyTotals[dayISO].calories > 0;
+    const dayCals = state.dailyTotals[dayISO]?.calories || 0;
+    let status = "";
+    if (dayCals > 0) {
+      if (targetCals > 0) {
+        const ratio = dayCals / targetCals;
+        status = ratio < 0.9 ? "under" : ratio <= 1.1 ? "on" : "over";
+      } else {
+        status = "on";
+      }
+    }
 
-    const dayEl = createCalendarDayElement(currentDayDate, false, isToday, isSelected, hasData);
+    const dayEl = createCalendarDayElement(currentDayDate, false, isToday, isSelected, status);
     calendarDaysGrid.appendChild(dayEl);
   }
 
@@ -1489,19 +1806,26 @@ function renderCalendar() {
   }
 }
 
-function createCalendarDayElement(date, isOtherMonth, isToday = false, isSelected = false, hasData = false) {
-  const dayEl = document.createElement("div");
-  dayEl.className = "calendar-day";
+function createCalendarDayElement(date, isOtherMonth, isToday = false, isSelected = false, status = "") {
+  const dayEl = document.createElement("button");
+  dayEl.type = "button";
+  dayEl.className = "cal-day";
   dayEl.textContent = date.getDate();
+  if (date.getDay() === 0) dayEl.classList.add("sun");
 
   if (isOtherMonth) {
     dayEl.classList.add("other-month");
+    dayEl.disabled = true;
   } else {
-    dayEl.setAttribute("data-date", getLocalISOString(date)); // Use local ISO string
+    const iso = getLocalISOString(date);
+    dayEl.setAttribute("data-date", iso);
     if (isToday) dayEl.classList.add("today");
     if (isSelected) dayEl.classList.add("selected");
-    if (hasData) dayEl.classList.add("has-data");
-    dayEl.addEventListener("click", () => selectDate(getLocalISOString(date))); // Use local ISO string
+    if (status) dayEl.classList.add(status);
+    dayEl.addEventListener("click", () => {
+      selectDate(iso);
+      showView("today");
+    });
   }
   return dayEl;
 }
@@ -1535,15 +1859,180 @@ function formatDate(dateString) {
   return date.toLocaleDateString("vi-VN", { day: 'numeric', month: 'numeric', year: 'numeric' });
 }
 
-// New: Function to toggle collapse state
-function toggleCollapse(button, targetId) {
-  const contentEl = document.getElementById(targetId);
-  if (contentEl) {
-    const isCollapsed = contentEl.classList.toggle('collapsed');
-    button.classList.toggle('rotated', isCollapsed);
-    state.collapseStates[targetId] = isCollapsed; // Save state
-    saveState();
+// ---------------- Navigation, Sheets, Date Sheet, Toast, Confirm ----------------
+
+const WEEKDAY_NAMES = [
+  "Chủ Nhật", "Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy"
+];
+
+let currentView = "today";
+
+function showView(name) {
+  currentView = name;
+  tabButtons.forEach((btn) => {
+    const active = btn.dataset.view === name;
+    btn.classList.toggle("active", active);
+    if (active) btn.setAttribute("aria-current", "page");
+    else btn.removeAttribute("aria-current");
+  });
+  viewSections.forEach((sec) => {
+    sec.classList.toggle("active", sec.dataset.view === name);
+  });
+  if (fabAddBtn) fabAddBtn.hidden = name !== "today";
+  if (name === "history") {
+    requestAnimationFrame(() => renderDailyChart());
   }
+}
+
+tabButtons.forEach((btn) => {
+  btn.addEventListener("click", () => showView(btn.dataset.view));
+});
+
+document.querySelectorAll("[data-go]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    if (chatDialog.open) closeDialog(chatDialog);
+    if (addFoodDialog.open) closeDialog(addFoodDialog);
+    showView(btn.dataset.go);
+  });
+});
+
+function openDialog(dialog) {
+  if (!dialog || dialog.open) return;
+  dialog.showModal();
+}
+
+function closeDialog(dialog) {
+  if (dialog && dialog.open) dialog.close();
+}
+
+document.querySelectorAll("[data-open]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const target = btn.dataset.open;
+    if (target === "addFood") {
+      addFoodDateEl.textContent = formatDate(state.currentDate);
+      foodSearchInput.value = "";
+      populateFoodSelect();
+      const selected = getSelectedFood();
+      if (selected) foodAmountInput.value = selected.baseAmount;
+      updateFoodBaseInfo();
+      openDialog(addFoodDialog);
+    } else if (target === "chat") {
+      renderChatKeyNotice();
+      renderChatHistory();
+      openDialog(chatDialog);
+    }
+  });
+});
+
+document.querySelectorAll("[data-close]").forEach((btn) => {
+  btn.addEventListener("click", () => closeDialog(btn.closest("dialog")));
+});
+
+[addFoodDialog, chatDialog, confirmDialog].forEach((dlg) => {
+  dlg.addEventListener("click", (e) => {
+    if (e.target === dlg) closeDialog(dlg);
+  });
+});
+
+function confirmAction(message, okLabel = "Xoá") {
+  return new Promise((resolve) => {
+    confirmTextEl.textContent = message;
+    confirmOkBtn.textContent = okLabel;
+    const onClose = () => {
+      confirmDialog.removeEventListener("close", onClose);
+      resolve(confirmDialog.returnValue === "ok");
+    };
+    confirmDialog.addEventListener("close", onClose);
+    confirmDialog.showModal();
+  });
+}
+
+let toastTimer = null;
+let toastCallback = null;
+
+toastActionBtn.addEventListener("click", () => {
+  const fn = toastCallback;
+  hideToast();
+  if (fn) fn();
+});
+
+function hideToast() {
+  clearTimeout(toastTimer);
+  toastEl.hidden = true;
+  toastCallback = null;
+}
+
+function showToast(message, opts = {}) {
+  clearTimeout(toastTimer);
+  toastTextEl.textContent = message;
+  toastEl.classList.toggle("error", Boolean(opts.error));
+  if (opts.actionLabel && typeof opts.onAction === "function") {
+    toastActionBtn.textContent = opts.actionLabel;
+    toastActionBtn.hidden = false;
+    toastCallback = opts.onAction;
+  } else {
+    toastActionBtn.hidden = true;
+    toastCallback = null;
+  }
+  toastEl.hidden = false;
+  toastTimer = setTimeout(hideToast, opts.actionLabel ? 5000 : 3000);
+}
+
+function renderDateSheet(flipDir = null) {
+  const d = parseLocalISOString(state.currentDate);
+  const todayISO = getLocalISOString(new Date());
+  sheetMonthEl.textContent = `${MONTH_NAMES[d.getMonth()]} · ${d.getFullYear()}`;
+  sheetDayEl.textContent = String(d.getDate());
+  sheetWeekdayEl.textContent = WEEKDAY_NAMES[d.getDay()];
+  dateSheetEl.classList.toggle("is-sunday", d.getDay() === 0);
+  goTodayBtn.hidden = state.currentDate === todayISO;
+
+  if (flipDir) {
+    dateSheetEl.classList.remove("flip-next", "flip-prev");
+    void dateSheetEl.offsetWidth;
+    dateSheetEl.classList.add(flipDir > 0 ? "flip-next" : "flip-prev");
+  }
+}
+
+function stepDay(delta) {
+  const d = parseLocalISOString(state.currentDate);
+  d.setDate(d.getDate() + delta);
+  selectDate(getLocalISOString(d));
+  renderDateSheet(delta);
+}
+
+prevDayBtn.addEventListener("click", () => stepDay(-1));
+nextDayBtn.addEventListener("click", () => stepDay(1));
+goTodayBtn.addEventListener("click", () => {
+  const todayISO = getLocalISOString(new Date());
+  const dir = todayISO > state.currentDate ? 1 : -1;
+  selectDate(todayISO);
+  renderDateSheet(dir);
+});
+
+let swipeStartX = 0;
+let swipeStartY = 0;
+dateSheetEl.addEventListener("touchstart", (e) => {
+  if (e.touches.length !== 1) return;
+  swipeStartX = e.touches[0].clientX;
+  swipeStartY = e.touches[0].clientY;
+}, { passive: true });
+
+dateSheetEl.addEventListener("touchend", (e) => {
+  if (!e.changedTouches.length) return;
+  const dx = e.changedTouches[0].clientX - swipeStartX;
+  const dy = e.changedTouches[0].clientY - swipeStartY;
+  if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+    stepDay(dx < 0 ? 1 : -1);
+  }
+}, { passive: true });
+
+function renderFirstRun() {
+  firstRunCardEl.hidden = Boolean(state.profileConfirmed);
+}
+
+function renderChatKeyNotice() {
+  chatKeyNoticeEl.hidden = Boolean(geminiApiKey);
 }
 
 // New: Gemini Chatbot functions
@@ -1581,27 +2070,22 @@ function updateGeminiStatus() {
 
 function renderChatHistory() {
   chatMessagesEl.innerHTML = "";
+  if (!state.chatHistory.length) {
+    const welcome = document.createElement("div");
+    welcome.className = "chat-message bot";
+    welcome.textContent = "Chào bạn! Hỏi mình về calo, macro hôm nay hoặc gợi ý món cho bữa tiếp theo.";
+    chatMessagesEl.appendChild(welcome);
+    return;
+  }
   state.chatHistory.forEach(msg => {
     const msgEl = document.createElement("div");
-    
-    // Xử lý class CSS (giữ nguyên logic sửa lỗi role 'bot' vs 'model' ở câu trả lời trước)
-    const cssClass = msg.role === 'model' ? 'bot' : msg.role; 
-    msgEl.className = `chat-message ${cssClass}`;
-    
-    // --- PHẦN SỬA ĐỔI QUAN TRỌNG TẠI ĐÂY ---
-    
-    // 1. Lấy nội dung text thô từ Gemini
+    const cssClass = msg.role === 'model' ? 'bot' : msg.role;
     const rawText = msg.parts.map(p => p.text).join('');
-    
-    // 2. Dùng thư viện marked để chuyển đổi sang HTML (nó sẽ tự tạo thẻ <p>, <ul>, <li>, <strong>...)
-    // marked.parse() sẽ trả về chuỗi HTML đã được format đẹp
-    msgEl.innerHTML = marked.parse(rawText); 
-    
-    // ----------------------------------------
-
+    msgEl.className = `chat-message ${cssClass}${rawText === "Đang suy nghĩ..." ? " pending" : ""}`;
+    msgEl.innerHTML = typeof marked !== "undefined" ? marked.parse(rawText) : rawText;
     chatMessagesEl.appendChild(msgEl);
   });
-  chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight; // Scroll to bottom
+  chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
 }
 
 function getDailyDataForChat() {
@@ -1633,7 +2117,8 @@ function getDailyDataForChat() {
 
 async function sendMessageToGemini(userMessage) {
   if (!geminiApiKey) {
-    alert("Vui lòng nhập Gemini API key trước.");
+    renderChatKeyNotice();
+    chatInputEl.focus();
     return;
   }
   if (!userMessage.trim()) return;
@@ -1734,7 +2219,8 @@ saveGeminiKeyBtn.addEventListener("click", () => {
   geminiApiKey = key;
   saveGeminiKey(key);
   updateGeminiStatus();
-  alert("Đã lưu Gemini API key (chỉ lưu trên trình duyệt của bạn).");
+  renderChatKeyNotice();
+  showToast(key ? "Đã lưu Gemini API key" : "Đã xoá Gemini API key");
 });
 
 sendChatBtn.addEventListener("click", () => {
@@ -1748,24 +2234,29 @@ chatInputEl.addEventListener("keypress", (e) => {
 });
 
 // New: Event listener for Refresh Chat button
-refreshChatBtn.addEventListener("click", () => {
-  if (confirm("Bạn có chắc chắn muốn làm mới lịch sử trò chuyện?")) {
-    state.chatHistory = []; // Clear chat history
-    saveState(); // Save the cleared state
-    renderChatHistory(); // Re-render to show empty chat
-    chatInputEl.value = ""; // Clear input field
+refreshChatBtn.addEventListener("click", async () => {
+  if (!state.chatHistory.length) return;
+  if (await confirmAction("Xoá toàn bộ lịch sử trò chuyện?", "Xoá lịch sử")) {
+    state.chatHistory = [];
+    saveState();
+    renderChatHistory();
+    chatInputEl.value = "";
+    showToast("Đã xoá cuộc trò chuyện");
   }
 });
 
 
 function renderAll() {
+  renderDateSheet();
+  renderFirstRun();
   renderTDEE();
   renderMacro();
   renderFoodList();
-  renderDailyChart(); // Render the daily bar chart
-  renderDailyWeightInput(); // Render the daily weight input
-  renderCalendar(); // Re-render calendar to update selected day highlight
-  renderChatHistory(); // New: Render chat history
+  if (currentView === "history") renderDailyChart();
+  renderDailyWeightInput();
+  renderCalendar();
+  renderChatKeyNotice();
+  renderChatHistory();
 }
 
 (function init() {
@@ -1806,27 +2297,9 @@ function renderAll() {
     calculateTDEEAndUpdateState();
     applyMacroFromPerKg();
   }
-  recalcTotals(); // Recalculate totals for the current day and update dailyTotals[today]
+  recalcTotals();
   syncInputsFromState();
   populateFoodSelect();
-  
-  // Apply collapse states and add event listeners for collapse buttons
-  document.querySelectorAll('.collapse-btn').forEach(button => {
-    const targetId = button.dataset.targetId;
-    const contentEl = document.getElementById(targetId);
-    if (contentEl) {
-      const isCollapsed = state.collapseStates[targetId];
-      if (isCollapsed) {
-        contentEl.classList.add('collapsed');
-        button.classList.add('rotated');
-      } else {
-        contentEl.classList.remove('collapsed');
-        button.classList.remove('rotated');
-      }
-    }
-    button.addEventListener('click', () => toggleCollapse(button, targetId));
-  });
-
+  showView("today");
   renderAll();
-  renderTotalsSummaryOnly();
 })();
