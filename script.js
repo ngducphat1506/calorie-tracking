@@ -347,6 +347,11 @@ const remainingValueEl = document.getElementById("remainingValue");
 const firstRunCardEl = document.getElementById("firstRunCard");
 const addFoodDialog = document.getElementById("addFoodDialog");
 const addFoodDateEl = document.getElementById("addFoodDate");
+const foodModeMenu = document.getElementById("foodModeMenu");
+const foodModeBtn = document.getElementById("foodModeBtn");
+const foodModeLabelEl = document.getElementById("foodModeLabel");
+const foodModeDropdown = document.getElementById("foodModeDropdown");
+const foodScrollEl = document.getElementById("foodScroll");
 const chatDialog = document.getElementById("chatDialog");
 const chatKeyNoticeEl = document.getElementById("chatKeyNotice");
 const confirmDialog = document.getElementById("confirmDialog");
@@ -1088,6 +1093,7 @@ addUsdaFoodBtn.addEventListener("click", () => {
     saveCustomFoodsToStorage();
     showFoodCategory(newFood);
     renderMenuCount();
+    setAddFoodMode("pick");
     showToast(`Đã lưu "${newFood.name}" (100g) vào danh sách món`);
   } else {
     showToast("Món này đã có trong danh sách");
@@ -1262,6 +1268,7 @@ function saveManualFoodFromInputs() {
     saveCustomFoodsToStorage();
     showFoodCategory(newFood);
     renderMenuCount();
+    setAddFoodMode("pick");
     showToast(`Đã lưu "${newFood.name}" vào nhóm ${CATEGORY_LABELS[category]}`);
     manualFoodPasteInput.value = "";
     manualFoodNameInput.value = "";
@@ -2233,8 +2240,26 @@ document.querySelectorAll("[data-go]").forEach((btn) => {
   });
 });
 
+let lockedScrollY = 0;
+
+function lockBodyScroll() {
+  if (document.body.classList.contains("modal-open")) return;
+  lockedScrollY = window.scrollY || window.pageYOffset || 0;
+  document.body.style.top = `-${lockedScrollY}px`;
+  document.body.classList.add("modal-open");
+}
+
+function unlockBodyScroll() {
+  if ([addFoodDialog, chatDialog, confirmDialog].some((d) => d && d.open)) return;
+  if (!document.body.classList.contains("modal-open")) return;
+  document.body.classList.remove("modal-open");
+  document.body.style.top = "";
+  window.scrollTo(0, lockedScrollY);
+}
+
 function openDialog(dialog) {
   if (!dialog || dialog.open) return;
+  lockBodyScroll();
   dialog.showModal();
 }
 
@@ -2242,12 +2267,59 @@ function closeDialog(dialog) {
   if (dialog && dialog.open) dialog.close();
 }
 
+const FOOD_MODE_LABELS = { pick: "Mở rộng", usda: "USDA", manual: "Tạo món" };
+let currentFoodMode = "pick";
+
+function closeFoodModeDropdown() {
+  if (!foodModeDropdown || !foodModeBtn) return;
+  foodModeDropdown.hidden = true;
+  foodModeBtn.setAttribute("aria-expanded", "false");
+}
+
+function setAddFoodMode(mode = "pick") {
+  currentFoodMode = mode;
+  foodForm.dataset.foodMode = mode;
+  foodForm.querySelectorAll("[data-pane]").forEach((el) => {
+    el.hidden = el.dataset.pane !== mode;
+  });
+  foodModeLabelEl.textContent = FOOD_MODE_LABELS[mode] || "Mở rộng";
+  foodModeBtn.classList.toggle("is-active", mode !== "pick");
+  foodModeDropdown.querySelectorAll("[data-set-mode]").forEach((btn) => {
+    const target = btn.dataset.setMode;
+    btn.classList.toggle("is-active", target === mode && mode !== "pick");
+    if (btn.classList.contains("mode-back")) btn.hidden = mode === "pick";
+  });
+  closeFoodModeDropdown();
+  if (foodScrollEl) foodScrollEl.scrollTop = 0;
+}
+
+foodModeBtn.addEventListener("click", (e) => {
+  e.stopPropagation();
+  const willOpen = foodModeDropdown.hidden;
+  foodModeDropdown.hidden = !willOpen;
+  foodModeBtn.setAttribute("aria-expanded", String(willOpen));
+});
+
+foodModeDropdown.querySelectorAll("[data-set-mode]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const target = btn.dataset.setMode;
+    setAddFoodMode(target === currentFoodMode && target !== "pick" ? "pick" : target);
+  });
+});
+
+addFoodDialog.addEventListener("click", (e) => {
+  if (!foodModeDropdown.hidden && !foodModeMenu.contains(e.target)) {
+    closeFoodModeDropdown();
+  }
+});
+
 document.querySelectorAll("[data-open]").forEach((btn) => {
   btn.addEventListener("click", () => {
     const target = btn.dataset.open;
     if (target === "addFood") {
       addFoodDateEl.textContent = formatDate(state.currentDate);
       foodSearchInput.value = "";
+      setAddFoodMode("pick");
       populateFoodSelect();
       const selected = getSelectedFood();
       if (selected) foodAmountInput.value = selected.baseAmount;
@@ -2269,6 +2341,7 @@ document.querySelectorAll("[data-close]").forEach((btn) => {
   dlg.addEventListener("click", (e) => {
     if (e.target === dlg) closeDialog(dlg);
   });
+  dlg.addEventListener("close", unlockBodyScroll);
 });
 
 function confirmAction(message, okLabel = "Xoá") {
@@ -2280,6 +2353,7 @@ function confirmAction(message, okLabel = "Xoá") {
       resolve(confirmDialog.returnValue === "ok");
     };
     confirmDialog.addEventListener("close", onClose);
+    lockBodyScroll();
     confirmDialog.showModal();
   });
 }
