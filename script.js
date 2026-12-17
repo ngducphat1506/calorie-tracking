@@ -3458,10 +3458,20 @@ saveGeminiKeyBtn.addEventListener("click", () => {
   showToast(key ? "Đã lưu Gemini API key" : "Đã xoá Gemini API key");
 });
 
+function updateAiProviderUiLabels() {
+  const aiName = aiProvider === "qwen" ? "Qwen" : "Gemini";
+  setText(
+    "#generateMealPlanAiBtn .mode-option-sub",
+    `${aiName} chia bữa & phối món hợp lý`,
+    `${aiName} arranges meals & pairings`
+  );
+}
+
 function renderAiProviderFields() {
   if (aiProviderSelect) aiProviderSelect.value = aiProvider;
   if (geminiApiFieldsEl) geminiApiFieldsEl.hidden = aiProvider !== "gemini";
   if (qwenApiFieldsEl) qwenApiFieldsEl.hidden = aiProvider !== "qwen";
+  updateAiProviderUiLabels();
 }
 
 aiProviderSelect.addEventListener("change", () => {
@@ -5433,7 +5443,7 @@ function applyLanguage(lang, { rerender = true } = {}) {
   setText("#generateMealPlanBtn span:first-child", "Tạo tự động", "Auto calculate");
   setText("#generateMealPlanBtn .mode-option-sub", "Tính gram chính xác, tức thì (offline)", "Exact grams instantly (offline)");
   setText("#generateMealPlanAiBtn span:first-child", "AI gợi ý", "AI suggest");
-  setText("#generateMealPlanAiBtn .mode-option-sub", "Gemini chia bữa & phối món hợp lý", "Gemini arranges meals & pairings");
+  updateAiProviderUiLabels();
   setText(".plan-summary-panel .panel-title", "Tổng thực đơn / Mục tiêu", "Plan Total / Target");
   setText('#planLayoutSwitch [data-plan-layout="top"]', "Trên", "Top");
   setText('#planLayoutSwitch [data-plan-layout="left"]', "Trái", "Left");
