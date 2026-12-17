@@ -5,8 +5,14 @@ const DELETED_FOOD_STORAGE = "tdee_deleted_foods_v1";
 const GEMINI_KEY_STORAGE = "tdee_gemini_api_key_v1"; // New: Gemini API key storage
 const LANG_STORAGE = "tdee_app_lang_v1";
 const GEMINI_MODEL_STORAGE = "tdee_gemini_model_v1";
+const QWEN_KEY_STORAGE = "tdee_qwen_api_key_v1";
+const QWEN_MODEL_STORAGE = "tdee_qwen_model_v1";
+const QWEN_ENDPOINT_STORAGE = "tdee_qwen_endpoint_v1";
+const AI_PROVIDER_STORAGE = "tdee_ai_provider_v1";
 const GEMINI_CHAT_HISTORY_STORAGE = "tdee_gemini_chat_history_v1"; // New: Gemini chat history storage
 const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
+const DEFAULT_QWEN_MODEL = "qwen-plus";
+const DEFAULT_QWEN_ENDPOINT = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions";
 const GEMINI_FALLBACK_MODELS = [
   "gemini-3.5-flash-lite",
   "gemini-2.5-flash-lite",
@@ -152,6 +158,7 @@ FOOD_DATABASE.forEach((f) => {
   if (m) { f.category = m[0]; f.sodium = m[1]; }
 });
 const BUILTIN_FOOD_IDS = new Set(FOOD_DATABASE.map((f) => f.id));
+const BUILTIN_FOOD_SNAPSHOT = FOOD_DATABASE.map((f) => ({ ...f }));
 
 function loadDeletedFoodIds() {
   try {
@@ -291,6 +298,9 @@ let selectedFoodId = null;
 const resetDayBtn = document.getElementById("resetDayBtn");
 const resetAllBtn = document.getElementById("resetAllBtn");
 const exportCsvBtn = document.getElementById("exportCsvBtn"); // New: Export CSV button
+const exportBackupBtn = document.getElementById("exportBackupBtn");
+const importBackupBtn = document.getElementById("importBackupBtn");
+const importBackupInput = document.getElementById("importBackupInput");
 const exportMenuBtn = document.getElementById("exportMenuBtn");
 const importMenuBtn = document.getElementById("importMenuBtn");
 const importMenuInput = document.getElementById("importMenuInput");
@@ -331,12 +341,22 @@ const dailyWeightInput = document.getElementById("dailyWeightInput");
 const saveDailyWeightBtn = document.getElementById("saveDailyWeightBtn");
 const currentDailyWeightDisplay = document.getElementById("currentDailyWeightDisplay");
 
-// Gemini Chatbot elements
+// Gemini & Qwen AI elements
+const aiProviderSelect = document.getElementById("aiProviderSelect");
+const geminiApiFieldsEl = document.getElementById("geminiApiFields");
+const qwenApiFieldsEl = document.getElementById("qwenApiFields");
 const geminiApiKeyInput = document.getElementById("geminiApiKey");
 const saveGeminiKeyBtn = document.getElementById("saveGeminiKeyBtn");
 const geminiModelInput = document.getElementById("geminiModel");
 const saveGeminiModelBtn = document.getElementById("saveGeminiModelBtn");
 const geminiStatusEl = document.getElementById("geminiStatus");
+const qwenApiKeyInput = document.getElementById("qwenApiKey");
+const saveQwenKeyBtn = document.getElementById("saveQwenKeyBtn");
+const qwenModelInput = document.getElementById("qwenModel");
+const saveQwenModelBtn = document.getElementById("saveQwenModelBtn");
+const qwenStatusEl = document.getElementById("qwenStatus");
+const qwenEndpointSelect = document.getElementById("qwenEndpoint");
+const saveQwenEndpointBtn = document.getElementById("saveQwenEndpointBtn");
 const chatMessagesEl = document.getElementById("chatMessages");
 const chatInputEl = document.getElementById("chatInput");
 const sendChatBtn = document.getElementById("sendChatBtn");
@@ -393,6 +413,10 @@ const fabAddBtn = document.querySelector(".fab-add");
 let usdaApiKey = loadUsdaKey();
 let geminiApiKey = loadGeminiKey(); // New: Load Gemini key
 let geminiModel = loadGeminiModel();
+let qwenApiKey = loadQwenKey();
+let qwenModel = loadQwenModel();
+let qwenEndpoint = loadQwenEndpoint();
+let aiProvider = loadAiProvider();
 let usdaLastResults = [];
 
 // mapping tiếng Việt -> tiếng Anh cho USDA
@@ -1814,6 +1838,12 @@ function syncInputsFromState() {
   geminiApiKeyInput.value = geminiApiKey; // New: Sync Gemini API key input
   geminiModelInput.value = geminiModel;
   updateGeminiStatus(); // New: Update Gemini status
+
+  qwenApiKeyInput.value = qwenApiKey;
+  qwenModelInput.value = qwenModel;
+  qwenEndpointSelect.value = qwenEndpoint;
+  updateQwenStatus();
+  renderAiProviderFields();
 }
 
 // Render daily nutrition and weight bar chart
@@ -2133,6 +2163,148 @@ function exportDataToCsv() {
 
 // Event listener for export CSV button
 exportCsvBtn.addEventListener("click", exportDataToCsv);
+
+// Full Settings & Data Backup (Export / Import JSON)
+function exportFullBackupToJson() {
+  const customFoods = FOOD_DATABASE
+    .filter((f) => f.id.startsWith("usda_") || f.id.startsWith("manual_"))
+    .map((f) => normalizeFood({ ...f }));
+
+  const payload = {
+    version: 1,
+    type: "calorie_tracker_backup",
+    exportedAt: new Date().toISOString(),
+    state,
+    customFoods,
+    deletedFoodIds: Array.from(deletedFoodIds),
+    foodUsage,
+    settings: {
+      lang: currentLang,
+      aiProvider,
+      usdaApiKey,
+      geminiApiKey,
+      geminiModel,
+      qwenApiKey,
+      qwenModel,
+      qwenEndpoint
+    }
+  };
+
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8;" });
+  const link = document.createElement("a");
+  const url = URL.createObjectURL(blob);
+  link.setAttribute("href", url);
+  link.setAttribute("download", `calorie_tracker_settings_${getLocalISOString(new Date())}.json`);
+  link.style.visibility = "hidden";
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+  showToast(isEn() ? "Exported all settings & data" : "Đã xuất toàn bộ cài đặt & dữ liệu");
+}
+
+async function importFullBackupFromFile(file) {
+  let parsed;
+  try {
+    const text = await file.text();
+    parsed = JSON.parse(text);
+  } catch {
+    showToast(isEn() ? "Invalid JSON backup file" : "File cài đặt không phải JSON hợp lệ", { error: true });
+    return;
+  }
+
+  if (!parsed || typeof parsed !== "object" || (!parsed.state && !parsed.settings)) {
+    showToast(isEn() ? "Unrecognized settings backup format" : "File không đúng định dạng sao lưu cài đặt", { error: true });
+    return;
+  }
+
+  const ok = await confirmAction(
+    isEn()
+      ? "Replace current settings, API keys, menu, meal plans and history with this backup?"
+      : "Ghi đè cài đặt, API key, menu, thực đơn và lịch sử hiện tại bằng file sao lưu này?",
+    isEn() ? "Import" : "Nhập cài đặt"
+  );
+  if (!ok) return;
+
+  // 1. Restore state
+  if (parsed.state && typeof parsed.state === "object") {
+    const p = parsed.state;
+    state = {
+      profile: { ...defaultState.profile, ...(p.profile || {}) },
+      macroSettings: { ...defaultState.macroSettings, ...(p.macroSettings || {}) },
+      foodEntries: p.foodEntries && typeof p.foodEntries === "object" ? p.foodEntries : {},
+      dailyTotals: p.dailyTotals && typeof p.dailyTotals === "object" ? p.dailyTotals : {},
+      dailyWeight: p.dailyWeight && typeof p.dailyWeight === "object" ? p.dailyWeight : {},
+      mealPlans: p.mealPlans && typeof p.mealPlans === "object" ? p.mealPlans : {},
+      savedMeals: Array.isArray(p.savedMeals) ? p.savedMeals : [],
+      macroTargetSource: p.macroTargetSource === "plan" ? "plan" : "profile",
+      planSummaryLayout: ["top", "left", "right"].includes(p.planSummaryLayout) ? p.planSummaryLayout : "top",
+      customMealSplits: p.customMealSplits && typeof p.customMealSplits === "object" ? p.customMealSplits : {},
+      currentDate: p.currentDate || getLocalISOString(new Date()),
+      calendarViewDate: p.calendarViewDate || getLocalISOString(new Date()),
+      collapseStates: { ...defaultState.collapseStates, ...(p.collapseStates || {}) },
+      geminiApiKey: p.geminiApiKey || "",
+      chatHistory: Array.isArray(p.chatHistory) ? p.chatHistory : [],
+      profileConfirmed: Boolean(p.profileConfirmed)
+    };
+    saveState();
+  }
+
+  // 2. Restore deleted built-in foods & custom foods
+  deletedFoodIds = new Set(Array.isArray(parsed.deletedFoodIds) ? parsed.deletedFoodIds : []);
+  saveDeletedFoodIds();
+
+  FOOD_DATABASE = BUILTIN_FOOD_SNAPSHOT
+    .filter((f) => !deletedFoodIds.has(f.id))
+    .map((f) => normalizeFood({ ...f }));
+
+  if (Array.isArray(parsed.customFoods)) {
+    const existingIds = new Set(FOOD_DATABASE.map((f) => f.id));
+    parsed.customFoods.forEach((cf) => {
+      if (cf && cf.id && cf.name && !existingIds.has(cf.id)) {
+        FOOD_DATABASE.push(normalizeFood({ ...cf }));
+        existingIds.add(cf.id);
+      }
+    });
+  }
+  saveCustomFoodsToStorage();
+
+  // 3. Restore food usage
+  if (parsed.foodUsage && typeof parsed.foodUsage === "object") {
+    foodUsage = { ...parsed.foodUsage };
+    saveFoodUsage();
+  }
+
+  // 4. Restore API keys, models, provider, language
+  if (parsed.settings && typeof parsed.settings === "object") {
+    const s = parsed.settings;
+    if ("usdaApiKey" in s) { usdaApiKey = String(s.usdaApiKey || "").trim(); saveUsdaKey(usdaApiKey); }
+    if ("geminiApiKey" in s) { geminiApiKey = String(s.geminiApiKey || "").trim(); saveGeminiKey(geminiApiKey); }
+    if ("geminiModel" in s) { geminiModel = saveGeminiModel(s.geminiModel); }
+    if ("qwenApiKey" in s) { qwenApiKey = String(s.qwenApiKey || "").trim(); saveQwenKey(qwenApiKey); }
+    if ("qwenModel" in s) { qwenModel = saveQwenModel(s.qwenModel); }
+    if ("qwenEndpoint" in s) { qwenEndpoint = saveQwenEndpoint(s.qwenEndpoint); }
+    if ("aiProvider" in s) { aiProvider = saveAiProvider(s.aiProvider); }
+    if ("lang" in s) { currentLang = s.lang === "en" ? "en" : "vi"; }
+  }
+
+  recalcTotals();
+  syncInputsFromState();
+  applyLanguage(currentLang, { rerender: true });
+  showToast(isEn() ? "Restored all settings & data" : "Đã khôi phục toàn bộ cài đặt & dữ liệu");
+}
+
+exportBackupBtn.addEventListener("click", exportFullBackupToJson);
+importBackupBtn.addEventListener("click", () => importBackupInput.click());
+importBackupInput.addEventListener("change", async (e) => {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  try {
+    await importFullBackupFromFile(file);
+  } finally {
+    importBackupInput.value = "";
+  }
+});
 
 // Export & Import Menu (JSON)
 function renderMenuCount() {
@@ -2685,7 +2857,14 @@ function renderFirstRun() {
 }
 
 function renderChatKeyNotice() {
-  chatKeyNoticeEl.hidden = Boolean(geminiApiKey);
+  const hasKey = aiProvider === "qwen" ? Boolean(qwenApiKey) : Boolean(geminiApiKey);
+  chatKeyNoticeEl.hidden = hasKey;
+  if (!hasKey && chatKeyNoticeEl.firstChild && chatKeyNoticeEl.firstChild.nodeType === 3) {
+    const providerName = aiProvider === "qwen" ? "Qwen" : "Gemini";
+    chatKeyNoticeEl.firstChild.textContent = isEn()
+      ? `${providerName} API key required. `
+      : `Cần ${providerName} API key. `;
+  }
 }
 
 // New: Gemini Chatbot functions
@@ -2731,6 +2910,101 @@ function saveGeminiModel(model) {
     console.error("Không thể lưu Gemini model:", err);
   }
   return normalized;
+}
+
+function loadQwenKey() {
+  try { return localStorage.getItem(QWEN_KEY_STORAGE) || ""; } catch { return ""; }
+}
+function saveQwenKey(key) {
+  try {
+    if (!key) localStorage.removeItem(QWEN_KEY_STORAGE);
+    else localStorage.setItem(QWEN_KEY_STORAGE, key);
+  } catch (err) { console.error("Không thể lưu Qwen key:", err); }
+}
+function loadQwenModel() {
+  try { return (localStorage.getItem(QWEN_MODEL_STORAGE) || "").trim() || DEFAULT_QWEN_MODEL; } catch { return DEFAULT_QWEN_MODEL; }
+}
+function saveQwenModel(model) {
+  const clean = String(model || "").trim() || DEFAULT_QWEN_MODEL;
+  try { localStorage.setItem(QWEN_MODEL_STORAGE, clean); } catch {}
+  return clean;
+}
+function loadQwenEndpoint() {
+  try { return localStorage.getItem(QWEN_ENDPOINT_STORAGE) || DEFAULT_QWEN_ENDPOINT; } catch { return DEFAULT_QWEN_ENDPOINT; }
+}
+function normalizeOpenAiEndpoint(url) {
+  let clean = String(url || "").trim().replace(/\/+$/, "");
+  if (!clean) return DEFAULT_QWEN_ENDPOINT;
+  if (!/\/chat\/completions$/i.test(clean)) {
+    clean = /\/v\d+$/i.test(clean) ? `${clean}/chat/completions` : `${clean}/v1/chat/completions`;
+  }
+  return clean;
+}
+
+function saveQwenEndpoint(url) {
+  const clean = normalizeOpenAiEndpoint(url);
+  try { localStorage.setItem(QWEN_ENDPOINT_STORAGE, clean); } catch {}
+  return clean;
+}
+function loadAiProvider() {
+  try { return localStorage.getItem(AI_PROVIDER_STORAGE) === "qwen" ? "qwen" : "gemini"; } catch { return "gemini"; }
+}
+function saveAiProvider(p) {
+  const clean = p === "qwen" ? "qwen" : "gemini";
+  try { localStorage.setItem(AI_PROVIDER_STORAGE, clean); } catch {}
+  return clean;
+}
+function updateQwenStatus() {
+  if (!qwenStatusEl) return;
+  if (qwenApiKey) {
+    qwenStatusEl.textContent = isEn() ? "API key configured" : "Đã cấu hình API key";
+    qwenStatusEl.classList.add("ok");
+    qwenStatusEl.classList.remove("warn");
+  } else {
+    qwenStatusEl.textContent = isEn() ? "Not configured" : "Chưa cấu hình";
+    qwenStatusEl.classList.remove("ok");
+    qwenStatusEl.classList.add("warn");
+  }
+}
+
+async function callQwenChatCompletion({ systemText, messages, hasImage = false, jsonMode = false }) {
+  const isDashScope = /aliyuncs\.com/i.test(qwenEndpoint);
+  const chosenModel = isDashScope && hasImage && !/vl|omni/i.test(qwenModel) ? "qwen-vl-plus" : qwenModel;
+  const payload = {
+    model: chosenModel,
+    messages: [
+      ...(systemText ? [{ role: "system", content: systemText }] : []),
+      ...messages
+    ]
+  };
+  if (jsonMode) {
+    payload.response_format = { type: "json_object" };
+  }
+
+  const res = await fetch(qwenEndpoint, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": `Bearer ${qwenApiKey}`
+    },
+    body: JSON.stringify(payload)
+  });
+
+  if (!res.ok) {
+    let errMsg = res.statusText;
+    try {
+      const errData = await res.json();
+      errMsg = errData.error?.message || errData.message || errMsg;
+    } catch {}
+    throw new Error(`Qwen API error: ${res.status} - ${errMsg}`);
+  }
+
+  const data = await res.json();
+  const content = data.choices?.[0]?.message?.content;
+  if (Array.isArray(content)) {
+    return content.map((c) => c.text || "").join("");
+  }
+  return content || "";
 }
 
 function updateGeminiStatus() {
@@ -2963,7 +3237,8 @@ chatImageInput.addEventListener("change", async (e) => {
 });
 
 async function sendMessageToGemini(userMessage) {
-  if (!geminiApiKey) {
+  const activeKey = aiProvider === "qwen" ? qwenApiKey : geminiApiKey;
+  if (!activeKey) {
     renderChatKeyNotice();
     chatInputEl.focus();
     return;
@@ -3016,66 +3291,90 @@ async function sendMessageToGemini(userMessage) {
 
     const historyToSend = state.chatHistory.slice(0, -1);
     const contents = buildCleanGeminiContents(historyToSend);
-    if (imageToSend && contents.length) {
-      contents[contents.length - 1].parts.push({
-        inline_data: {
-          mime_type: imageToSend.mimeType,
-          data: imageToSend.base64
+    let botResponse = "";
+
+    if (aiProvider === "qwen") {
+      const qwenMessages = contents.map((c, idx) => {
+        const text = c.parts.map((p) => p.text || "").join("\n");
+        const role = c.role === "model" ? "assistant" : "user";
+        if (imageToSend && idx === contents.length - 1 && role === "user") {
+          return {
+            role: "user",
+            content: [
+              { type: "image_url", image_url: { url: `data:${imageToSend.mimeType};base64,${imageToSend.base64}` } },
+              { type: "text", text }
+            ]
+          };
         }
+        return { role, content: text };
       });
-    }
-
-    const candidateModels = [
-      geminiModel,
-      ...GEMINI_FALLBACK_MODELS.filter((m) => m !== geminiModel)
-    ];
-
-    let data = null;
-    let usedModel = geminiModel;
-    let last404Message = "";
-
-    for (const modelName of candidateModels) {
-      const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(geminiApiKey)}`;
-      const response = await fetch(apiUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          system_instruction: systemInstruction,
-          contents
-        })
-      });
-
-      if (response.ok) {
-        data = await response.json();
-        usedModel = modelName;
-        break;
+      botResponse = (await callQwenChatCompletion({
+        systemText: systemInstruction.parts[0].text,
+        messages: qwenMessages,
+        hasImage: Boolean(imageToSend)
+      })) || "Xin lỗi, tôi không thể tạo phản hồi lúc này.";
+    } else {
+      if (imageToSend && contents.length) {
+        contents[contents.length - 1].parts.push({
+          inline_data: {
+            mime_type: imageToSend.mimeType,
+            data: imageToSend.base64
+          }
+        });
       }
 
-      let errMsg = response.statusText;
-      try {
-        const errorData = await response.json();
-        errMsg = errorData.error?.message || errMsg;
-      } catch {}
+      const candidateModels = [
+        geminiModel,
+        ...GEMINI_FALLBACK_MODELS.filter((m) => m !== geminiModel)
+      ];
 
-      if (response.status === 404) {
-        last404Message = `Gemini API error: 404 (${modelName}) - ${errMsg}`;
-        continue;
+      let data = null;
+      let usedModel = geminiModel;
+      let last404Message = "";
+
+      for (const modelName of candidateModels) {
+        const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(geminiApiKey)}`;
+        const response = await fetch(apiUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            system_instruction: systemInstruction,
+            contents
+          })
+        });
+
+        if (response.ok) {
+          data = await response.json();
+          usedModel = modelName;
+          break;
+        }
+
+        let errMsg = response.statusText;
+        try {
+          const errorData = await response.json();
+          errMsg = errorData.error?.message || errMsg;
+        } catch {}
+
+        if (response.status === 404) {
+          last404Message = `Gemini API error: 404 (${modelName}) - ${errMsg}`;
+          continue;
+        }
+
+        throw new Error(`Gemini API error: ${response.status} - ${errMsg}`);
       }
 
-      throw new Error(`Gemini API error: ${response.status} - ${errMsg}`);
-    }
+      if (!data) {
+        throw new Error(last404Message || "Không tìm thấy model Gemini khả dụng. Hãy kiểm tra tên model trong tab Hồ sơ.");
+      }
 
-    if (!data) {
-      throw new Error(last404Message || "Không tìm thấy model Gemini khả dụng. Hãy kiểm tra tên model trong tab Hồ sơ.");
-    }
+      if (usedModel !== geminiModel) {
+        geminiModel = saveGeminiModel(usedModel);
+        if (geminiModelInput) geminiModelInput.value = geminiModel;
+        showToast(`Đã tự chuyển sang model ${geminiModel}`);
+      }
 
-    if (usedModel !== geminiModel) {
-      geminiModel = saveGeminiModel(usedModel);
-      if (geminiModelInput) geminiModelInput.value = geminiModel;
-      showToast(`Đã tự chuyển sang model ${geminiModel}`);
+      botResponse = data.candidates?.[0]?.content?.parts?.[0]?.text || "Xin lỗi, tôi không thể tạo phản hồi lúc này.";
     }
-
-    const botResponse = data.candidates?.[0]?.content?.parts?.[0]?.text || "Xin lỗi, tôi không thể tạo phản hồi lúc này.";
 
     state.chatHistory.pop();
     state.chatHistory.push({ role: "model", parts: [{ text: botResponse }] });
@@ -3104,6 +3403,41 @@ saveGeminiKeyBtn.addEventListener("click", () => {
   updateGeminiStatus();
   renderChatKeyNotice();
   showToast(key ? "Đã lưu Gemini API key" : "Đã xoá Gemini API key");
+});
+
+function renderAiProviderFields() {
+  if (aiProviderSelect) aiProviderSelect.value = aiProvider;
+  if (geminiApiFieldsEl) geminiApiFieldsEl.hidden = aiProvider !== "gemini";
+  if (qwenApiFieldsEl) qwenApiFieldsEl.hidden = aiProvider !== "qwen";
+}
+
+aiProviderSelect.addEventListener("change", () => {
+  const next = aiProviderSelect.value === "qwen" ? "qwen" : "gemini";
+  aiProvider = saveAiProvider(next);
+  renderAiProviderFields();
+  renderChatKeyNotice();
+  showToast(aiProvider === "qwen" ? "Đã chuyển AI sang Qwen" : "Đã chuyển AI sang Gemini");
+});
+
+saveQwenKeyBtn.addEventListener("click", () => {
+  const key = (qwenApiKeyInput.value || "").trim();
+  qwenApiKey = key;
+  saveQwenKey(key);
+  updateQwenStatus();
+  renderChatKeyNotice();
+  showToast(key ? "Đã lưu Qwen API key" : "Đã xoá Qwen API key");
+});
+
+saveQwenModelBtn.addEventListener("click", () => {
+  qwenModel = saveQwenModel(qwenModelInput.value);
+  qwenModelInput.value = qwenModel;
+  showToast(`Đã lưu Qwen model: ${qwenModel}`);
+});
+
+saveQwenEndpointBtn.addEventListener("click", () => {
+  qwenEndpoint = saveQwenEndpoint(qwenEndpointSelect.value);
+  qwenEndpointSelect.value = qwenEndpoint;
+  showToast("Đã lưu Qwen API URL");
 });
 
 sendChatBtn.addEventListener("click", () => {
@@ -4433,11 +4767,16 @@ generateMealPlanBtn.addEventListener("click", () => {
 
 async function generateMealPlanWithAi() {
   closePlanGenDropdown();
-  if (!geminiApiKey) {
-    showToast("Cần Gemini API key để dùng AI gợi ý.", {
+  const useQwen = aiProvider === "qwen";
+  const activeKey = useQwen ? qwenApiKey : geminiApiKey;
+  if (!activeKey) {
+    showToast(`Cần ${useQwen ? "Qwen" : "Gemini"} API key để dùng AI gợi ý.`, {
       error: true,
-      actionLabel: "Mở Hồ sơ",
-      onAction: () => { showView("profile"); geminiApiKeyInput.focus(); }
+      actionLabel: isEn() ? "Open Profile" : "Mở Hồ sơ",
+      onAction: () => {
+        showView("profile");
+        (useQwen ? qwenApiKeyInput : geminiApiKeyInput).focus();
+      }
     });
     return;
   }
@@ -4472,52 +4811,60 @@ async function generateMealPlanWithAi() {
   planGenBtnLabelEl.textContent = "AI đang lên thực đơn...";
 
   try {
-    const candidateModels = [
-      geminiModel,
-      ...GEMINI_FALLBACK_MODELS.filter((m) => m !== geminiModel)
-    ];
-
-    let data = null;
-    let usedModel = geminiModel;
-    let last404 = "";
-
-    for (const modelName of candidateModels) {
-      const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(geminiApiKey)}`;
-      const res = await fetch(apiUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ role: "user", parts: [{ text: prompt }] }],
-          generationConfig: { responseMimeType: "application/json" }
-        })
+    let rawText = "";
+    if (useQwen) {
+      rawText = await callQwenChatCompletion({
+        messages: [{ role: "user", content: prompt }],
+        jsonMode: true
       });
+    } else {
+      const candidateModels = [
+        geminiModel,
+        ...GEMINI_FALLBACK_MODELS.filter((m) => m !== geminiModel)
+      ];
 
-      if (res.ok) {
-        data = await res.json();
-        usedModel = modelName;
-        break;
+      let data = null;
+      let usedModel = geminiModel;
+      let last404 = "";
+
+      for (const modelName of candidateModels) {
+        const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(geminiApiKey)}`;
+        const res = await fetch(apiUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ role: "user", parts: [{ text: prompt }] }],
+            generationConfig: { responseMimeType: "application/json" }
+          })
+        });
+
+        if (res.ok) {
+          data = await res.json();
+          usedModel = modelName;
+          break;
+        }
+
+        let errMsg = res.statusText;
+        try {
+          const errData = await res.json();
+          errMsg = errData.error?.message || errMsg;
+        } catch {}
+
+        if (res.status === 404) {
+          last404 = `404 (${modelName}): ${errMsg}`;
+          continue;
+        }
+        throw new Error(`Gemini API lỗi ${res.status}: ${errMsg}`);
       }
 
-      let errMsg = res.statusText;
-      try {
-        const errData = await res.json();
-        errMsg = errData.error?.message || errMsg;
-      } catch {}
-
-      if (res.status === 404) {
-        last404 = `404 (${modelName}): ${errMsg}`;
-        continue;
+      if (!data) throw new Error(last404 || "Không tìm thấy model Gemini khả dụng");
+      if (usedModel !== geminiModel) {
+        geminiModel = saveGeminiModel(usedModel);
+        if (geminiModelInput) geminiModelInput.value = geminiModel;
       }
-      throw new Error(`Gemini API lỗi ${res.status}: ${errMsg}`);
-    }
 
-    if (!data) throw new Error(last404 || "Không tìm thấy model Gemini khả dụng");
-    if (usedModel !== geminiModel) {
-      geminiModel = saveGeminiModel(usedModel);
-      if (geminiModelInput) geminiModelInput.value = geminiModel;
+      rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
     }
-
-    const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
     const jsonText = rawText.replace(/```json\r?\n?/gi, "").replace(/```/g, "").trim();
     const parsed = JSON.parse(jsonText);
 
@@ -5147,12 +5494,19 @@ function applyLanguage(lang, { rerender = true } = {}) {
   setText("#macroCarbHint", "Carb = phần calo còn lại sau protein và fat.", "Carbs = remaining calories after protein and fat.");
   setText("#keysTitle", "Kết nối API", "API Connections");
   setText("#apiKeysHint", "Key chỉ lưu trên trình duyệt này.", "Keys are stored locally in this browser only.");
+  setText("#aiProviderLabel", "AI dùng cho Chatbot & Thực đơn", "AI provider for Chat & Meal Plan");
   setText("#saveUsdaKeyBtn", "Lưu", "Save");
   setText("#saveGeminiKeyBtn", "Lưu", "Save");
   setText("#saveGeminiModelBtn", "Lưu", "Save");
+  setText("#saveQwenKeyBtn", "Lưu", "Save");
+  setText("#saveQwenModelBtn", "Lưu", "Save");
+  setText("#saveQwenEndpointBtn", "Lưu", "Save");
   setPlaceholder("#usdaApiKey", "Dán key USDA", "Paste USDA key");
   setPlaceholder("#geminiApiKey", "Dán key Gemini", "Paste Gemini key");
+  setPlaceholder("#qwenApiKey", "Dán key Qwen (DashScope)", "Paste Qwen (DashScope) key");
   setText("#dataTitle", "Dữ liệu", "Data");
+  setBtnLabelKeepIcon("#exportBackupBtn", "Xuất cài đặt", "Export settings");
+  setBtnLabelKeepIcon("#importBackupBtn", "Nhập cài đặt", "Import settings");
   setBtnLabelKeepIcon("#exportMenuBtn", "Xuất menu", "Export menu");
   setBtnLabelKeepIcon("#importMenuBtn", "Nhập menu", "Import menu");
   setBtnLabelKeepIcon("#exportCsvBtn", "Xuất file CSV", "Export CSV");
@@ -5184,6 +5538,7 @@ function applyLanguage(lang, { rerender = true } = {}) {
 
   updateUsdaStatus();
   updateGeminiStatus();
+  updateQwenStatus();
   if (rerender) {
     populateFoodSelect(selectedFoodId);
     renderAll();

@@ -479,25 +479,73 @@
               </div>
               <button id="saveUsdaKeyBtn" class="btn btn-secondary">Lưu</button>
             </div>
-            <div class="inline-form">
-              <div class="field">
-                <label for="geminiApiKey">Gemini API key <span id="geminiStatus" class="status">Chưa cấu hình</span></label>
-                <input type="password" id="geminiApiKey" autocomplete="off" placeholder="Dán key Gemini" />
-              </div>
-              <button id="saveGeminiKeyBtn" class="btn btn-secondary">Lưu</button>
+            <div class="field" style="margin-top: 12px;">
+              <label for="aiProviderSelect" id="aiProviderLabel">AI dùng cho Chatbot &amp; Thực đơn</label>
+              <select id="aiProviderSelect">
+                <option value="gemini">Gemini</option>
+                <option value="qwen">Qwen</option>
+              </select>
             </div>
-            <div class="inline-form">
-              <div class="field">
-                <label for="geminiModel">Gemini model</label>
-                <input type="text" id="geminiModel" list="geminiModelList" autocomplete="off" placeholder="VD: gemini-3.5-flash-lite" />
-                <datalist id="geminiModelList">
-                  <option value="gemini-3.5-flash-lite"></option>
-                  <option value="gemini-2.5-flash-lite"></option>
-                  <option value="gemini-2.5-flash"></option>
-                  <option value="gemini-2.0-flash"></option>
-                </datalist>
+            <div id="geminiApiFields" data-ai-fields="gemini">
+              <div class="inline-form">
+                <div class="field">
+                  <label for="geminiApiKey">Gemini API key <span id="geminiStatus" class="status">Chưa cấu hình</span></label>
+                  <input type="password" id="geminiApiKey" autocomplete="off" placeholder="Dán key Gemini" />
+                </div>
+                <button id="saveGeminiKeyBtn" class="btn btn-secondary">Lưu</button>
               </div>
-              <button id="saveGeminiModelBtn" class="btn btn-secondary">Lưu</button>
+              <div class="inline-form">
+                <div class="field">
+                  <label for="geminiModel">Gemini model</label>
+                  <input type="text" id="geminiModel" list="geminiModelList" autocomplete="off" placeholder="VD: gemini-3.5-flash-lite" />
+                  <datalist id="geminiModelList">
+                    <option value="gemini-3.5-flash-lite"></option>
+                    <option value="gemini-2.5-flash-lite"></option>
+                    <option value="gemini-2.5-flash"></option>
+                    <option value="gemini-2.0-flash"></option>
+                  </datalist>
+                </div>
+                <button id="saveGeminiModelBtn" class="btn btn-secondary">Lưu</button>
+              </div>
+            </div>
+            <div id="qwenApiFields" data-ai-fields="qwen" hidden>
+              <div class="inline-form">
+                <div class="field">
+                  <label for="qwenApiKey">Qwen API key <span id="qwenStatus" class="status">Chưa cấu hình</span></label>
+                  <input type="password" id="qwenApiKey" autocomplete="off" placeholder="Dán key Qwen (DashScope)" />
+                </div>
+                <button id="saveQwenKeyBtn" class="btn btn-secondary">Lưu</button>
+              </div>
+              <div class="inline-form">
+                <div class="field">
+                  <label for="qwenModel">Qwen model</label>
+                  <input type="text" id="qwenModel" list="qwenModelList" autocomplete="off" placeholder="Dán đúng Model ID từ nhà cung cấp" />
+                  <datalist id="qwenModelList">
+                    <option value="inferway/qwen3.8-27b-uncensored"></option>
+                    <option value="qwen/qwen4-35b-a3b"></option>
+                    <option value="qwen3.8-27b-uncensored"></option>
+                    <option value="qwen4-35b-a3b"></option>
+                    <option value="qwen-plus"></option>
+                    <option value="qwen-turbo"></option>
+                    <option value="qwen-max"></option>
+                    <option value="qwen-vl-plus"></option>
+                    <option value="qwen-vl-max"></option>
+                  </datalist>
+                </div>
+                <button id="saveQwenModelBtn" class="btn btn-secondary">Lưu</button>
+              </div>
+              <div class="inline-form">
+                <div class="field">
+                  <label for="qwenEndpoint">Qwen API URL (OpenAI-compatible)</label>
+                  <input type="text" id="qwenEndpoint" list="qwenEndpointList" autocomplete="off" placeholder="VD: https://.../v1/chat/completions" />
+                  <datalist id="qwenEndpointList">
+                    <option value="https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions"></option>
+                    <option value="https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"></option>
+                    <option value="https://openrouter.ai/api/v1/chat/completions"></option>
+                  </datalist>
+                </div>
+                <button id="saveQwenEndpointBtn" class="btn btn-secondary">Lưu</button>
+              </div>
             </div>
           </section>
 
@@ -505,6 +553,9 @@
             <h2 id="dataTitle" class="panel-title">Dữ liệu</h2>
             <p class="hint" id="menuCountHint"></p>
             <div class="row-actions" style="margin-top: 10px;">
+              <button id="exportBackupBtn" class="btn btn-primary"><svg class="icon"><use href="#i-download"/></svg>Xuất cài đặt</button>
+              <button id="importBackupBtn" class="btn btn-secondary"><svg class="icon"><use href="#i-upload"/></svg>Nhập cài đặt</button>
+              <input type="file" id="importBackupInput" accept=".json,application/json" hidden />
               <button id="exportMenuBtn" class="btn btn-secondary"><svg class="icon"><use href="#i-download"/></svg>Xuất menu</button>
               <button id="importMenuBtn" class="btn btn-secondary"><svg class="icon"><use href="#i-upload"/></svg>Nhập menu</button>
               <input type="file" id="importMenuInput" accept=".json,application/json" hidden />
