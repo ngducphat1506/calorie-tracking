@@ -3053,16 +3053,45 @@ function renderChatHistory() {
         const actions = document.createElement("div");
         actions.className = "chat-food-actions";
 
+        const isFoodSavedInMenu = (p) => {
+          const name = String(p.name || "").trim().toLowerCase();
+          const amt = Number(p.baseAmount) || 100;
+          const unit = String(p.unit || "g").trim() || "g";
+          return FOOD_DATABASE.some(
+            (f) => f.name.toLowerCase() === name && f.baseAmount === amt && f.unit === unit
+          );
+        };
+
+        const setSaveBtnVisual = (btn, saved, savedLabel, defaultLabel, primaryWhenUnsaved = true) => {
+          btn.textContent = "";
+          if (saved) {
+            btn.className = "btn btn-secondary btn-sm is-saved";
+            btn.appendChild(svgIcon("i-check"));
+            btn.appendChild(document.createTextNode(savedLabel));
+          } else {
+            btn.className = `btn ${primaryWhenUnsaved ? "btn-primary" : "btn-secondary"} btn-sm`;
+            btn.textContent = defaultLabel;
+          }
+        };
+
         if (items.length === 1) {
           const parsed = items[0];
           const saveBtn = document.createElement("button");
           saveBtn.type = "button";
-          saveBtn.className = "btn btn-primary btn-sm";
-          saveBtn.textContent = `Lưu vào menu (${CATEGORY_LABELS[parsed.category]})`;
+          const catLabel = CATEGORY_LABELS[parsed.category];
+          const refreshSingle = () => setSaveBtnVisual(
+            saveBtn,
+            isFoodSavedInMenu(parsed),
+            isEn() ? `Saved (${catLabel})` : `Đã lưu (${catLabel})`,
+            isEn() ? `Save to menu (${catLabel})` : `Lưu vào menu (${catLabel})`,
+            true
+          );
+          refreshSingle();
           saveBtn.addEventListener("click", () => {
             const { added } = saveParsedFoodsBatch([parsed]);
+            refreshSingle();
             if (added > 0) {
-              showToast(`Đã lưu "${parsed.name}" vào nhóm ${CATEGORY_LABELS[parsed.category]}`);
+              showToast(`Đã lưu "${parsed.name}" vào nhóm ${catLabel}`);
             } else {
               showToast(`"${parsed.name}" đã có trong menu`);
             }
@@ -3071,10 +3100,32 @@ function renderChatHistory() {
         } else {
           const saveAllBtn = document.createElement("button");
           saveAllBtn.type = "button";
-          saveAllBtn.className = "btn btn-primary btn-sm";
-          saveAllBtn.textContent = `Lưu tất cả (${items.length} món)`;
+          const oneBtns = [];
+
+          const refreshMulti = () => {
+            const allSaved = items.every(isFoodSavedInMenu);
+            setSaveBtnVisual(
+              saveAllBtn,
+              allSaved,
+              isEn() ? `All saved (${items.length})` : `Đã lưu tất cả (${items.length} món)`,
+              isEn() ? `Save all (${items.length})` : `Lưu tất cả (${items.length} món)`,
+              true
+            );
+            oneBtns.forEach(({ btn, item }) => {
+              const catLabel = CATEGORY_LABELS[item.category];
+              setSaveBtnVisual(
+                btn,
+                isFoodSavedInMenu(item),
+                `${item.name} (${catLabel})`,
+                `+ ${item.name} (${catLabel})`,
+                false
+              );
+            });
+          };
+
           saveAllBtn.addEventListener("click", () => {
             const { added, skipped } = saveParsedFoodsBatch(items);
+            refreshMulti();
             if (added > 0) {
               showToast(`Đã lưu ${added} món vào đúng danh mục${skipped ? ` (bỏ qua ${skipped} trùng)` : ""}`);
             } else {
@@ -3086,10 +3137,10 @@ function renderChatHistory() {
           items.forEach((item) => {
             const oneBtn = document.createElement("button");
             oneBtn.type = "button";
-            oneBtn.className = "btn btn-secondary btn-sm";
-            oneBtn.textContent = `+ ${item.name} (${CATEGORY_LABELS[item.category]})`;
+            oneBtns.push({ btn: oneBtn, item });
             oneBtn.addEventListener("click", () => {
               const { added } = saveParsedFoodsBatch([item]);
+              refreshMulti();
               if (added > 0) {
                 showToast(`Đã lưu "${item.name}" vào nhóm ${CATEGORY_LABELS[item.category]}`);
               } else {
@@ -3098,6 +3149,8 @@ function renderChatHistory() {
             });
             actions.appendChild(oneBtn);
           });
+
+          refreshMulti();
         }
 
         const copyBtn = document.createElement("button");

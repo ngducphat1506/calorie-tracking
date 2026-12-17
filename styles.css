@@ -1265,6 +1265,17 @@ dialog::backdrop {
   border-top: 1px solid var(--line);
 }
 
+.chat-food-actions .btn.is-saved {
+  background: #e5f2e6;
+  border-color: #a9d5ac;
+  color: var(--ok);
+}
+
+.chat-food-actions .btn.is-saved .icon {
+  width: 16px;
+  height: 16px;
+}
+
 .chat-image-preview {
   display: flex;
   align-items: center;
