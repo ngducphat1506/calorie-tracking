@@ -31,6 +31,10 @@
       <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 19.5h14"/></symbol>
       <symbol id="i-send" viewBox="0 0 24 24"><path d="M4.5 12 19.5 5l-4 14-3.5-6z"/></symbol>
       <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h2l1.2-2h4.6l1.2 2h2A2.5 2.5 0 0 1 20 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5z"/><circle cx="12" cy="13" r="3.2"/></symbol>
+      <symbol id="i-plan" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+      <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.8"/></symbol>
+      <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 6.2A9.8 9.8 0 0 1 12 6c6 0 9.5 6 9.5 6a16.8 16.8 0 0 1-3.2 3.8M6.6 6.7C4.2 8.3 2.5 12 2.5 12s3.5 6 9.5 6a9.6 9.6 0 0 0 4.3-1"/></symbol>
     </defs>
   </svg>
 
@@ -40,6 +44,9 @@
       <span class="brand" aria-hidden="true">Lịch calo</span>
       <button class="tab active" data-view="today" aria-current="page">
         <svg class="icon"><use href="#i-today"/></svg><span>Hôm nay</span>
+      </button>
+      <button class="tab" data-view="plan">
+        <svg class="icon"><use href="#i-plan"/></svg><span>Thực đơn</span>
       </button>
       <button class="tab" data-view="history">
         <svg class="icon"><use href="#i-history"/></svg><span>Lịch sử</span>
@@ -87,7 +94,13 @@
 
             <!-- Macro -->
             <section class="panel" aria-labelledby="macroTitle">
-              <h2 id="macroTitle" class="panel-title">Macro trong ngày</h2>
+              <div class="panel-head" style="margin-bottom: 12px;">
+                <h2 id="macroTitle" class="panel-title">Macro trong ngày</h2>
+                <div class="segmented segmented-sm" id="macroSourceSwitch" role="group" aria-label="Nguồn mục tiêu macro">
+                  <button type="button" class="seg active" data-macro-source="profile">TDEE</button>
+                  <button type="button" class="seg" data-macro-source="plan">Thực đơn</button>
+                </div>
+              </div>
               <ul class="macro-list">
                 <li class="macro" data-macro="protein">
                   <div class="macro-head"><span>Protein</span><span id="proteinSummary" class="num">0 / 0 g</span></div>
@@ -115,13 +128,194 @@
             <ul id="entryList" class="entry-list"></ul>
             <div id="entryEmpty" class="empty" hidden>
               <p>Chưa có món nào cho ngày này.</p>
-              <div id="quickChips" class="chips"></div>
             </div>
             <button class="btn btn-primary btn-block add-inline" data-open="addFood">
               <svg class="icon"><use href="#i-plus"/></svg>Thêm món
             </button>
           </section>
         </div>
+      </section>
+
+      <!-- ============ VIEW: THỰC ĐƠN ============ -->
+      <section class="view" data-view="plan" aria-label="Thực đơn">
+        <div class="plan-head">
+          <h1 class="view-title">Thực đơn ngày <span id="planDateLabel" class="num"></span></h1>
+          <button type="button" class="btn btn-secondary btn-sm" id="importPlanBtn">
+            <svg class="icon"><use href="#i-upload"/></svg>Nhập thực đơn
+          </button>
+          <input type="file" id="importPlanInput" accept=".json,application/json" hidden />
+        </div>
+
+        <div id="planWizard">
+          <div class="plan-steps" id="planStepTabs" role="tablist" aria-label="Các bước tạo thực đơn">
+            <button type="button" class="plan-step active" data-plan-step="1" role="tab" aria-selected="true">
+              <span class="step-num">1</span><span>Mục tiêu</span>
+            </button>
+            <button type="button" class="plan-step" data-plan-step="2" role="tab" aria-selected="false">
+              <span class="step-num">2</span><span>Chọn món</span>
+            </button>
+            <button type="button" class="plan-step" data-plan-step="3" role="tab" aria-selected="false">
+              <span class="step-num">3</span><span>Chia bữa</span>
+            </button>
+          </div>
+
+          <!-- Bước 1: Mục tiêu -->
+          <section class="panel" id="planStep1" data-step-pane="1">
+            <h2 class="panel-title">Mục tiêu dinh dưỡng</h2>
+            <div class="chips" style="margin-bottom: 12px;">
+              <button type="button" class="chip" id="planFillGoalBtn">Theo mục tiêu cả ngày</button>
+              <button type="button" class="chip" id="planFillRemainingBtn">Phần còn thiếu hôm nay</button>
+            </div>
+            <div class="form-grid">
+              <div class="field">
+                <label for="planTargetCalories">Calo (kcal)</label>
+                <input type="number" inputmode="numeric" id="planTargetCalories" min="100" max="10000" step="10" value="1800" />
+              </div>
+              <div class="field">
+                <label for="planTargetProtein">Protein (g)</label>
+                <input type="number" inputmode="decimal" id="planTargetProtein" min="0" max="600" step="1" value="130" />
+              </div>
+              <div class="field">
+                <label for="planTargetCarb">Carb (g)</label>
+                <input type="number" inputmode="decimal" id="planTargetCarb" min="0" max="1000" step="1" value="200" />
+              </div>
+              <div class="field">
+                <label for="planTargetFat">Fat (g)</label>
+                <input type="number" inputmode="decimal" id="planTargetFat" min="0" max="300" step="1" value="52" />
+              </div>
+            </div>
+            <p class="hint" id="planMacroBalanceHint"></p>
+            <div class="plan-nav">
+              <span></span>
+              <button type="button" class="btn btn-primary" data-plan-next="2">Tiếp: Chọn món</button>
+            </div>
+          </section>
+
+          <!-- Bước 2: Chọn món -->
+          <section class="panel" id="planStep2" data-step-pane="2" hidden>
+            <div class="panel-head">
+              <h2 class="panel-title">Chọn món sẽ ăn trong ngày</h2>
+              <button type="button" class="btn btn-ghost btn-sm" id="planClearFoodsBtn">Bỏ chọn hết</button>
+            </div>
+            <p class="hint" id="planSelectedSummary">Chưa chọn món nào.</p>
+
+            <div class="search" style="margin-top: 10px;">
+              <svg class="icon"><use href="#i-search"/></svg>
+              <input type="search" id="planFoodSearch" placeholder="Tìm món trong menu..." autocomplete="off" aria-label="Tìm món cho thực đơn" />
+            </div>
+
+            <div class="segmented scroll" id="planCategoryTabs" role="tablist" aria-label="Lọc nhóm thực phẩm" style="margin-top: 10px;">
+              <button type="button" class="seg active" data-plan-cat="all" role="tab">Tất cả</button>
+              <button type="button" class="seg" data-plan-cat="protein" role="tab">Đạm</button>
+              <button type="button" class="seg" data-plan-cat="carb" role="tab">Tinh bột</button>
+              <button type="button" class="seg" data-plan-cat="veg" role="tab">Rau củ</button>
+              <button type="button" class="seg" data-plan-cat="spice" role="tab">Gia vị</button>
+            </div>
+
+            <ul id="planFoodPicker" class="plan-picker"></ul>
+            <p class="hint">Ô gram bên phải (tuỳ chọn): để trống để hệ thống tự tính; nhập số để khoá cố định (VD: rau 200g, gia vị 10g).</p>
+
+            <div class="plan-nav">
+              <button type="button" class="btn btn-secondary" data-plan-prev="1">Quay lại</button>
+              <button type="button" class="btn btn-primary" data-plan-next="3">Tiếp: Chia bữa</button>
+            </div>
+          </section>
+
+          <!-- Bước 3: Chia số bữa -->
+          <section class="panel" id="planStep3" data-step-pane="3" hidden>
+            <h2 class="panel-title">Chia số bữa trong ngày</h2>
+            <div class="field" style="margin-bottom: 14px;">
+              <span class="label" id="mealCountLabel">Số lượng bữa (Meals)</span>
+              <div class="segmented" id="planMealCountGroup" role="group" aria-labelledby="mealCountLabel">
+                <button type="button" class="seg" data-meals="2">2 bữa</button>
+                <button type="button" class="seg active" data-meals="3">3 bữa</button>
+                <button type="button" class="seg" data-meals="4">4 bữa</button>
+                <button type="button" class="seg" data-meals="5">5 bữa</button>
+              </div>
+            </div>
+
+            <div class="field" style="margin-bottom: 14px;">
+              <span class="label" id="splitModeLabel">Tỷ lệ chia bữa</span>
+              <div class="segmented" id="planSplitModeGroup" role="group" aria-labelledby="splitModeLabel">
+                <button type="button" class="seg active" data-split="natural">Theo thói quen</button>
+                <button type="button" class="seg" data-split="even">Chia đều</button>
+              </div>
+              <div id="planSplitEditor" class="plan-split-editor"></div>
+              <p class="hint" id="planSplitPreview"></p>
+            </div>
+
+            <div class="plan-recap" id="planStep3Recap"></div>
+
+            <div class="plan-nav">
+              <button type="button" class="btn btn-secondary" data-plan-prev="2">Quay lại</button>
+              <div class="plan-gen-menu" id="planGenMenu">
+                <button type="button" class="btn btn-primary" id="planGenBtn" aria-expanded="false" aria-controls="planGenDropdown">
+                  <span id="planGenBtnLabel">Tạo thực đơn</span>
+                  <span class="caret" aria-hidden="true"></span>
+                </button>
+                <div id="planGenDropdown" class="mode-dropdown plan-gen-dropdown" role="menu" hidden>
+                  <button type="button" class="mode-option plan-gen-option" id="generateMealPlanBtn" role="menuitem">
+                    <span>Tạo tự động</span>
+                    <span class="mode-option-sub">Tính gram chính xác, tức thì (offline)</span>
+                  </button>
+                  <button type="button" class="mode-option plan-gen-option" id="generateMealPlanAiBtn" role="menuitem">
+                    <span>AI gợi ý</span>
+                    <span class="mode-option-sub">Gemini chia bữa &amp; phối món hợp lý</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- Kết quả thực đơn -->
+        <section id="planResultSection" data-plan-layout="top" hidden>
+          <section class="panel plan-summary-panel">
+            <div class="panel-head">
+              <h2 class="panel-title">Tổng thực đơn / Mục tiêu</h2>
+              <div class="plan-summary-tools">
+                <div class="segmented segmented-sm plan-layout-switch" id="planLayoutSwitch" role="group" aria-label="Vị trí bảng tổng thực đơn">
+                  <button type="button" class="seg active" data-plan-layout="top">Trên</button>
+                  <button type="button" class="seg" data-plan-layout="left">Trái</button>
+                  <button type="button" class="seg" data-plan-layout="right">Phải</button>
+                </div>
+                <button type="button" class="btn btn-ghost btn-sm" id="editPlanBtn">Sửa thiết lập</button>
+              </div>
+            </div>
+            <dl id="planSummaryGrid" class="stats plan-stats"></dl>
+            <div id="planWarningBox" class="notice" style="margin-top: 12px; margin-bottom: 0;" hidden></div>
+            <div class="row-actions" style="margin-top: 12px;">
+              <button type="button" class="btn btn-primary" id="applyFullPlanBtn">Áp dụng cả ngày vào Hôm nay</button>
+              <button type="button" class="btn btn-secondary" id="saveFullPlanBtn">Lưu thực đơn</button>
+              <div class="plan-gen-menu" id="planExportMenu">
+                <button type="button" class="btn btn-secondary" id="exportPlanBtn" aria-expanded="false" aria-controls="planExportDropdown">
+                  <svg class="icon"><use href="#i-download"/></svg>Xuất thực đơn
+                  <span class="caret" aria-hidden="true"></span>
+                </button>
+                <div id="planExportDropdown" class="mode-dropdown plan-export-dropdown" role="menu" hidden>
+                  <button type="button" class="mode-option plan-gen-option" id="exportPlanPdfBtn" role="menuitem">
+                    <span>Xuất PDF (In / Lưu PDF)</span>
+                    <span class="mode-option-sub">Bản đẹp để xem, in hoặc chia sẻ</span>
+                  </button>
+                  <button type="button" class="mode-option plan-gen-option" id="exportPlanJsonBtn" role="menuitem">
+                    <span>Xuất file để nhập lại (JSON)</span>
+                    <span class="mode-option-sub">Sao lưu &amp; mở lại trên thiết bị khác</span>
+                  </button>
+                </div>
+              </div>
+              <button type="button" class="btn btn-danger" id="clearPlanBtn">Xoá thực đơn</button>
+            </div>
+          </section>
+
+          <div id="planMealsList" class="plan-meals"></div>
+        </section>
+
+        <!-- Thực đơn đã lưu -->
+        <section class="panel" id="savedMealsSection" aria-labelledby="savedMealsTitle" style="margin-top: 12px;">
+          <h2 id="savedMealsTitle" class="panel-title">Thực đơn đã lưu</h2>
+          <p id="savedMealsEmpty" class="hint">Chưa có thực đơn nào được lưu. Tạo thực đơn rồi bấm "Lưu thực đơn" để đặt tên và dùng lại cho các ngày sau.</p>
+          <ul id="savedMealsList" class="saved-meals-list"></ul>
+        </section>
       </section>
 
       <!-- ============ VIEW: LỊCH SỬ ============ -->
@@ -172,9 +366,10 @@
 
       <!-- ============ VIEW: HỒ SƠ ============ -->
       <section class="view" data-view="profile" aria-label="Hồ sơ">
-        <h1 class="view-title">Hồ sơ &amp; cài đặt</h1>
+        <h1 class="view-title" id="profileViewTitle">Hồ sơ &amp; cài đặt</h1>
         <div class="profile-grid">
-          <section class="panel" aria-labelledby="tdeeTitle">
+          <div class="profile-col">
+            <section class="panel" aria-labelledby="tdeeTitle">
             <h2 id="tdeeTitle" class="panel-title">Thông tin &amp; TDEE</h2>
             <form id="tdeeForm" class="form-grid">
               <div class="field span-all">
@@ -230,7 +425,7 @@
                   <option value="-750">Thâm hụt −750 kcal</option>
                   <option value="-1000">Thâm hụt −1000 kcal</option>
                 </select>
-                <p class="hint">Cộng/trừ vào TDEE để ra calo mục tiêu. Chọn chế độ ở trên sẽ tự gợi ý.</p>
+                <p class="hint" id="goalHint">Cộng/trừ vào TDEE để ra calo mục tiêu. Chọn chế độ ở trên sẽ tự gợi ý.</p>
               </div>
               <div class="form-actions span-all">
                 <button type="submit" class="btn btn-primary">Tính &amp; lưu mục tiêu</button>
@@ -260,12 +455,23 @@
                 <button id="applyMacroBtn" class="btn btn-secondary">Áp dụng macro</button>
               </div>
             </div>
-            <p class="hint">Carb = phần calo còn lại sau protein và fat.</p>
+            <p class="hint" id="macroCarbHint">Carb = phần calo còn lại sau protein và fat.</p>
           </section>
+          </div>
 
-          <section class="panel" aria-labelledby="keysTitle">
+          <div class="profile-col">
+            <section class="panel" aria-labelledby="langTitle">
+              <h2 id="langTitle" class="panel-title">Ngôn ngữ / Language</h2>
+              <div class="segmented" id="langSwitch" role="group" aria-labelledby="langTitle">
+                <button type="button" class="seg active" data-lang="vi">Tiếng Việt</button>
+                <button type="button" class="seg" data-lang="en">English</button>
+              </div>
+              <p class="hint" id="langHint">Thay đổi ngôn ngữ hiển thị toàn bộ ứng dụng.</p>
+            </section>
+
+            <section class="panel" aria-labelledby="keysTitle">
             <h2 id="keysTitle" class="panel-title">Kết nối API</h2>
-            <p class="hint">Key chỉ lưu trên trình duyệt này.</p>
+            <p class="hint" id="apiKeysHint">Key chỉ lưu trên trình duyệt này.</p>
             <div class="inline-form">
               <div class="field">
                 <label for="usdaApiKey">USDA API key <span id="usdaStatus" class="status">Chưa cấu hình</span></label>
@@ -305,8 +511,9 @@
               <button id="exportCsvBtn" class="btn btn-secondary"><svg class="icon"><use href="#i-download"/></svg>Xuất file CSV</button>
               <button id="resetAllBtn" class="btn btn-danger">Xoá toàn bộ dữ liệu</button>
             </div>
-            <p class="hint">Demo cá nhân, không thay thế tư vấn y tế.</p>
+            <p class="hint" id="dataDisclaimer">Demo cá nhân, không thay thế tư vấn y tế.</p>
           </section>
+          </div>
         </div>
       </section>
     </main>
@@ -452,10 +659,25 @@
       <div class="chat-input">
         <button type="button" id="chatImageBtn" class="icon-btn" aria-label="Chụp hoặc chọn ảnh món ăn"><svg class="icon"><use href="#i-camera"/></svg></button>
         <input type="file" id="chatImageInput" accept="image/*" hidden />
-        <input type="text" id="chatInput" placeholder="Hỏi hoặc chụp ảnh món ăn..." aria-label="Tin nhắn" />
+        <textarea id="chatInput" rows="1" placeholder="Hỏi hoặc chụp ảnh món ăn... (Shift+Enter để xuống dòng)" aria-label="Tin nhắn"></textarea>
         <button id="sendChatBtn" class="icon-btn icon-btn-primary" aria-label="Gửi"><svg class="icon"><use href="#i-send"/></svg></button>
       </div>
     </div>
+  </dialog>
+
+  <!-- ============ SAVE / RENAME MEAL PLAN ============ -->
+  <dialog id="saveMealDialog" class="confirm-dialog" aria-labelledby="saveMealDialogTitle">
+    <form id="saveMealForm" method="dialog" class="dialog-inner">
+      <h2 id="saveMealDialogTitle" class="panel-title" style="margin-bottom: 4px;">Lưu thực đơn</h2>
+      <div class="field">
+        <label for="saveMealNameInput">Tên thực đơn</label>
+        <input type="text" id="saveMealNameInput" placeholder="VD: Ngày tập nặng, Thực đơn cắt mỡ..." autocomplete="off" />
+      </div>
+      <div class="row-actions end">
+        <button type="button" class="btn btn-ghost" data-close>Huỷ</button>
+        <button type="submit" id="saveMealSubmitBtn" class="btn btn-primary">Lưu</button>
+      </div>
+    </form>
   </dialog>
 
   <!-- ============ CONFIRM ============ -->
