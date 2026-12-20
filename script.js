@@ -294,6 +294,7 @@ const foodForm = document.getElementById("foodForm");
 const entryListEl = document.getElementById("entryList");
 const entryEmptyEl = document.getElementById("entryEmpty");
 let selectedFoodId = null;
+let pendingMealAddIndex = null;
 
 const resetDayBtn = document.getElementById("resetDayBtn");
 const resetAllBtn = document.getElementById("resetAllBtn");
@@ -1065,6 +1066,37 @@ function addEntryForFood(food, amount) {
   });
 }
 
+function restoreAddFoodDialogLabels() {
+  const addFoodH2 = document.getElementById("addFoodTitle");
+  if (addFoodH2 && addFoodH2.firstChild && addFoodH2.firstChild.nodeType === 3) {
+    addFoodH2.firstChild.textContent = isEn() ? "Add food · " : "Thêm món · ";
+  }
+  if (addFoodDateEl) addFoodDateEl.textContent = formatDate(state.currentDate);
+  if (addFoodSubmit) addFoodSubmit.textContent = isEn() ? "Add to day" : "Thêm vào ngày";
+}
+
+function openAddFoodForMeal(mealIdx) {
+  const plan = state.mealPlans && state.mealPlans[state.currentDate];
+  const meal = plan && plan.meals && plan.meals[mealIdx];
+  if (!meal) return;
+
+  pendingMealAddIndex = mealIdx;
+  const addFoodH2 = document.getElementById("addFoodTitle");
+  if (addFoodH2 && addFoodH2.firstChild && addFoodH2.firstChild.nodeType === 3) {
+    addFoodH2.firstChild.textContent = isEn() ? "Add to · " : "Thêm vào · ";
+  }
+  if (addFoodDateEl) addFoodDateEl.textContent = meal.name;
+  if (addFoodSubmit) addFoodSubmit.textContent = isEn() ? "Add to meal" : "Thêm vào bữa này";
+
+  foodSearchInput.value = "";
+  setAddFoodMode("pick");
+  populateFoodSelect();
+  const selected = getSelectedFood();
+  if (selected) foodAmountInput.value = selected.baseAmount;
+  updateFoodBaseInfo();
+  openDialog(addFoodDialog);
+}
+
 foodForm.addEventListener("submit", (e) => {
   e.preventDefault();
   const food = getSelectedFood();
@@ -1077,6 +1109,40 @@ foodForm.addEventListener("submit", (e) => {
     return;
   }
   foodAmountInput.classList.remove("invalid");
+
+  if (pendingMealAddIndex !== null) {
+    const targetMealIdx = pendingMealAddIndex;
+    const plan = state.mealPlans && state.mealPlans[state.currentDate];
+    const meal = plan && plan.meals && plan.meals[targetMealIdx];
+    closeDialog(addFoodDialog);
+    if (!meal) return;
+
+    const newItem = calcEntryNutrition(food, amount);
+    meal.items.push(newItem);
+    const addedAt = meal.items.length - 1;
+    saveState();
+    renderMealPlanResult(plan);
+    renderMacro();
+
+    showToast(
+      isEn()
+        ? `Added ${food.name} (${round1(amount)}${newItem.unit}) to ${meal.name}`
+        : `Đã thêm ${food.name} (${round1(amount)}${newItem.unit}) vào ${meal.name}`,
+      {
+        actionLabel: isEn() ? "Undo" : "Hoàn tác",
+        onAction: () => {
+          const curIdx = meal.items.indexOf(newItem);
+          if (curIdx !== -1) meal.items.splice(curIdx, 1);
+          else if (meal.items[addedAt] && meal.items[addedAt].foodId === food.id) meal.items.splice(addedAt, 1);
+          saveState();
+          renderMealPlanResult(plan);
+          renderMacro();
+        }
+      }
+    );
+    return;
+  }
+
   closeDialog(addFoodDialog);
   addEntryForFood(food, amount);
 });
@@ -2638,6 +2704,8 @@ function showView(name) {
   }
   if (name === "plan") {
     renderMealPlanView();
+  } else {
+    updatePlanStickyVisibility(false);
   }
 }
 
@@ -2730,7 +2798,8 @@ document.querySelectorAll("[data-open]").forEach((btn) => {
   btn.addEventListener("click", () => {
     const target = btn.dataset.open;
     if (target === "addFood") {
-      addFoodDateEl.textContent = formatDate(state.currentDate);
+      pendingMealAddIndex = null;
+      restoreAddFoodDialogLabels();
       foodSearchInput.value = "";
       setAddFoodMode("pick");
       populateFoodSelect();
@@ -2755,7 +2824,13 @@ document.querySelectorAll("[data-close]").forEach((btn) => {
   dlg.addEventListener("click", (e) => {
     if (e.target === dlg) closeDialog(dlg);
   });
-  dlg.addEventListener("close", unlockBodyScroll);
+  dlg.addEventListener("close", () => {
+    if (dlg === addFoodDialog) {
+      pendingMealAddIndex = null;
+      restoreAddFoodDialogLabels();
+    }
+    unlockBodyScroll();
+  });
 });
 
 function confirmAction(message, okLabel = "Xoá") {
@@ -3564,6 +3639,9 @@ const planGenDropdown = document.getElementById("planGenDropdown");
 const generateMealPlanBtn = document.getElementById("generateMealPlanBtn");
 const generateMealPlanAiBtn = document.getElementById("generateMealPlanAiBtn");
 const planResultSectionEl = document.getElementById("planResultSection");
+const planStickyBarEl = document.getElementById("planStickyBar");
+const planStickyToggleEl = document.getElementById("planStickyToggle");
+const planStickyTopBtnEl = document.getElementById("planStickyTopBtn");
 const planLayoutBtns = document.querySelectorAll("#planLayoutSwitch .seg");
 const planSummaryGridEl = document.getElementById("planSummaryGrid");
 const planWarningBoxEl = document.getElementById("planWarningBox");
@@ -4129,6 +4207,8 @@ function renderMealPlanResult(plan) {
     planSummaryGridEl.appendChild(div);
   });
 
+  renderPlanStickyBar(actual, t);
+
   const warnings = buildPlanWarnings(t, actual);
   const bannerParts = [];
   if (plan.aiNote) bannerParts.push(`Gợi ý AI: ${plan.aiNote}`);
@@ -4287,6 +4367,15 @@ function renderMealPlanResult(plan) {
     });
 
     card.appendChild(ul);
+
+    const addFoodToMealBtn = document.createElement("button");
+    addFoodToMealBtn.type = "button";
+    addFoodToMealBtn.className = "btn btn-secondary btn-sm btn-block meal-add-btn";
+    addFoodToMealBtn.appendChild(svgIcon("i-plus"));
+    addFoodToMealBtn.appendChild(document.createTextNode(isEn() ? "Add food to meal" : "Thêm món vào bữa này"));
+    addFoodToMealBtn.addEventListener("click", () => openAddFoodForMeal(mealIdx));
+    card.appendChild(addFoodToMealBtn);
+
     planMealsListEl.appendChild(card);
   });
 }
@@ -4639,6 +4728,98 @@ function renderSavedMeals() {
   });
 }
 
+let planStickyMode = "ratio"; // "ratio" | "diff"
+let planSummaryOutOfView = false;
+let planSummaryObserver = null;
+
+function updatePlanStickyVisibility(forceHide) {
+  if (!planStickyBarEl) return;
+  const active =
+    !forceHide &&
+    currentView === "plan" &&
+    !planResultSectionEl.hidden &&
+    planSummaryOutOfView;
+  planStickyBarEl.hidden = !active;
+  if (active) {
+    requestAnimationFrame(() => planStickyBarEl.classList.add("is-visible"));
+  } else {
+    planStickyBarEl.classList.remove("is-visible");
+  }
+}
+
+function renderPlanStickyBar(actual, targets) {
+  if (!planStickyToggleEl) return;
+  planStickyToggleEl.innerHTML = "";
+  const fmt = (n) => Math.round(n).toLocaleString(getLocale());
+  const defs = [
+    ["calories", isEn() ? "Cal" : "Calo", actual.calories, targets.calories, ""],
+    ["protein", "P", actual.protein, targets.protein, "g"],
+    ["carb", "C", actual.carb, targets.carb, "g"],
+    ["fat", "F", actual.fat, targets.fat, "g"]
+  ];
+
+  defs.forEach(([key, label, a, target, unit]) => {
+    const cell = document.createElement("div");
+    const ratio = target > 0 ? Math.abs(a - target) / target : 0;
+    const cls = target > 0 ? (ratio <= 0.1 ? "is-close" : "is-off") : "";
+    cell.className = `sticky-stat ${cls}`;
+    cell.dataset.macro = key;
+
+    const lbl = document.createElement("span");
+    lbl.className = "sticky-stat-label";
+    lbl.textContent = label;
+
+    const val = document.createElement("span");
+    val.className = "sticky-stat-val";
+    if (planStickyMode === "diff") {
+      const diff = Math.round(a - target);
+      val.textContent = diff === 0 ? "✓" : `${diff > 0 ? "+" : ""}${diff}${unit}`;
+    } else {
+      val.textContent = `${fmt(a)}/${fmt(target)}`;
+    }
+
+    const track = document.createElement("div");
+    track.className = "sticky-bar-track";
+    const fill = document.createElement("div");
+    fill.className = "sticky-bar-fill";
+    fill.style.width = `${target > 0 ? Math.min(100, (a / target) * 100) : 0}%`;
+    track.appendChild(fill);
+
+    cell.append(lbl, val, track);
+    planStickyToggleEl.appendChild(cell);
+  });
+}
+
+if (planStickyToggleEl) {
+  planStickyToggleEl.addEventListener("click", () => {
+    planStickyMode = planStickyMode === "ratio" ? "diff" : "ratio";
+    const plan = state.mealPlans && state.mealPlans[state.currentDate];
+    if (plan) renderPlanStickyBar(computePlanTotals(plan), plan.targets || {});
+  });
+}
+
+if (planStickyTopBtnEl) {
+  planStickyTopBtnEl.addEventListener("click", () => {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+}
+
+function setupPlanSummaryObserver() {
+  if (typeof IntersectionObserver === "undefined") return;
+  const panel = document.querySelector(".plan-summary-panel");
+  if (!panel) return;
+  if (planSummaryObserver) planSummaryObserver.disconnect();
+  planSummaryObserver = new IntersectionObserver(
+    (entries) => {
+      const entry = entries[0];
+      planSummaryOutOfView = Boolean(entry && !entry.isIntersecting && entry.boundingClientRect.top < 0);
+      updatePlanStickyVisibility();
+    },
+    { threshold: 0.1 }
+  );
+  planSummaryObserver.observe(panel);
+}
+
 function applyPlanSummaryLayout(layout) {
   const valid = ["top", "left", "right"].includes(layout) ? layout : "top";
   if (planResultSectionEl) planResultSectionEl.dataset.planLayout = valid;
@@ -4672,9 +4853,12 @@ function renderMealPlanView() {
     planWizardEl.hidden = true;
     planResultSectionEl.hidden = false;
     renderMealPlanResult(savedPlan);
+    setupPlanSummaryObserver();
   } else {
     planWizardEl.hidden = false;
     planResultSectionEl.hidden = true;
+    planSummaryOutOfView = false;
+    updatePlanStickyVisibility(true);
     setPlanWizardStep(planWizardStep);
   }
   renderSavedMeals();
