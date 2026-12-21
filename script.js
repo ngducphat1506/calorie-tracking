@@ -5545,18 +5545,43 @@ function exportMealPlanToPdf(planOverride) {
   </div>
   ${plan.aiNote ? `<div class="note"><strong>Gợi ý:</strong> ${escapeHtml(plan.aiNote)}</div>` : ""}
   ${mealsHtml}
-  <script>window.onload = () => { window.print(); };</script>
 </body>
 </html>`;
 
-  const win = window.open("", "_blank");
-  if (!win) {
-    showToast("Trình duyệt đang chặn cửa sổ bật lên (pop-up). Hãy cho phép để xuất PDF.", { error: true });
-    return;
-  }
-  win.document.open();
-  win.document.write(html);
-  win.document.close();
+  // Use a hidden iframe to print directly so browsers never block it as a pop-up
+  const existingFrame = document.getElementById("pdfPrintFrame");
+  if (existingFrame) existingFrame.remove();
+
+  const iframe = document.createElement("iframe");
+  iframe.id = "pdfPrintFrame";
+  iframe.setAttribute("aria-hidden", "true");
+  iframe.style.position = "fixed";
+  iframe.style.right = "0";
+  iframe.style.bottom = "0";
+  iframe.style.width = "0";
+  iframe.style.height = "0";
+  iframe.style.border = "0";
+
+  iframe.onload = () => {
+    const win = iframe.contentWindow;
+    if (!win) {
+      iframe.remove();
+      showToast(isEn() ? "Unable to open print preview." : "Không thể mở bản xem trước in.", { error: true });
+      return;
+    }
+    const cleanup = () => setTimeout(() => iframe.remove(), 500);
+    win.addEventListener("afterprint", cleanup, { once: true });
+    try {
+      win.focus();
+      win.print();
+    } catch {
+      cleanup();
+      showToast(isEn() ? "Unable to open print dialog." : "Không thể mở hộp thoại in PDF.", { error: true });
+    }
+  };
+
+  iframe.srcdoc = html;
+  document.body.appendChild(iframe);
 }
 
 function exportMealPlanToJson(planOverride) {
