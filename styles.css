@@ -2193,6 +2193,7 @@ dialog::backdrop {
 
 .meal-slot {
   display: flex;
+  flex-direction: column;
   align-items: stretch;
   gap: 6px;
   min-width: 0;
@@ -2206,8 +2207,9 @@ dialog::backdrop {
 .meal-add-extra-btn {
   flex: none;
   align-self: center;
-  width: 28px;
-  min-height: 82px;
+  width: 96px;
+  height: 32px;
+  min-height: 32px;
   padding: 0;
   display: inline-flex;
   align-items: center;
@@ -2599,6 +2601,16 @@ input.meal-title-input {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 18px;
     align-items: stretch;
+  }
+
+  .meal-slot {
+    flex-direction: row;
+  }
+
+  .meal-add-extra-btn {
+    width: 28px;
+    height: auto;
+    min-height: 82px;
   }
 
   .profile-col { gap: 18px; }

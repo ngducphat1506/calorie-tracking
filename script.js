@@ -4317,7 +4317,9 @@ function renderMealPlanResult(plan) {
     const logBtn = document.createElement("button");
     logBtn.type = "button";
     logBtn.className = meal.logged ? "btn btn-secondary btn-sm" : "btn btn-primary btn-sm";
-    logBtn.textContent = meal.logged ? "Đã ghi ✓" : "Ghi nhận bữa này";
+    logBtn.textContent = meal.logged
+      ? (isEn() ? "Logged ✓" : "Đã ghi ✓")
+      : (isEn() ? "Log this meal" : "Ghi nhận bữa này");
     logBtn.disabled = !meal.logged && activeItems.length === 0;
     logBtn.addEventListener("click", () => logMealToToday(mealIdx));
 
@@ -4343,7 +4345,7 @@ function renderMealPlanResult(plan) {
     if (!meal.items.length) {
       const li = document.createElement("li");
       li.className = "food-empty";
-      li.textContent = "Chưa có món trong bữa này.";
+      li.textContent = isEn() ? "No foods in this meal yet." : "Chưa có món trong bữa này.";
       ul.appendChild(li);
     }
 
@@ -4356,8 +4358,15 @@ function renderMealPlanResult(plan) {
       toggleHideBtn.type = "button";
       toggleHideBtn.className = "icon-btn meal-item-toggle";
       toggleHideBtn.setAttribute("aria-pressed", String(excluded));
-      toggleHideBtn.setAttribute("aria-label", excluded ? `Hiện lại ${item.name}` : `Ẩn ${item.name} khỏi bữa này`);
-      toggleHideBtn.title = excluded ? "Bấm để tính lại món này" : "Ẩn (không tính món này)";
+      toggleHideBtn.setAttribute(
+        "aria-label",
+        isEn()
+          ? (excluded ? `Show ${item.name} again` : `Hide ${item.name} from this meal`)
+          : (excluded ? `Hiện lại ${item.name}` : `Ẩn ${item.name} khỏi bữa này`)
+      );
+      toggleHideBtn.title = isEn()
+        ? (excluded ? "Click to include this food again" : "Hide (exclude from totals)")
+        : (excluded ? "Bấm để tính lại món này" : "Ẩn (không tính món này)");
       toggleHideBtn.appendChild(svgIcon(excluded ? "i-eye-off" : "i-eye"));
       toggleHideBtn.addEventListener("click", () => {
         item.excluded = !item.excluded;
@@ -4382,7 +4391,7 @@ function renderMealPlanResult(plan) {
       minusBtn.type = "button";
       minusBtn.className = "icon-btn";
       minusBtn.disabled = excluded;
-      minusBtn.setAttribute("aria-label", `Giảm 10g ${item.name}`);
+      minusBtn.setAttribute("aria-label", isEn() ? `Decrease ${item.name} by 10g` : `Giảm 10g ${item.name}`);
       minusBtn.appendChild(svgIcon("i-minus"));
 
       const amtInput = document.createElement("input");
@@ -4392,13 +4401,13 @@ function renderMealPlanResult(plan) {
       amtInput.step = "5";
       amtInput.disabled = excluded;
       amtInput.value = String(round1(item.amount));
-      amtInput.setAttribute("aria-label", `Khối lượng ${item.name}`);
+      amtInput.setAttribute("aria-label", isEn() ? `Amount of ${item.name}` : `Khối lượng ${item.name}`);
 
       const plusBtn = document.createElement("button");
       plusBtn.type = "button";
       plusBtn.className = "icon-btn";
       plusBtn.disabled = excluded;
-      plusBtn.setAttribute("aria-label", `Tăng 10g ${item.name}`);
+      plusBtn.setAttribute("aria-label", isEn() ? `Increase ${item.name} by 10g` : `Tăng 10g ${item.name}`);
       plusBtn.appendChild(svgIcon("i-plus"));
 
       const updateAmount = (nextVal) => {
@@ -4785,7 +4794,7 @@ function renderSavedMeals() {
     const useBtn = document.createElement("button");
     useBtn.type = "button";
     useBtn.className = "btn btn-primary btn-sm";
-    useBtn.textContent = "Dùng cho ngày này";
+    useBtn.textContent = isEn() ? "Use for today" : "Dùng cho ngày này";
     useBtn.addEventListener("click", () => loadSavedPlanForCurrentDate(sp));
 
     // Export dropdown for this saved plan
@@ -4796,7 +4805,7 @@ function renderSavedMeals() {
     expBtn.className = "btn btn-secondary btn-sm";
     expBtn.setAttribute("aria-expanded", "false");
     expBtn.appendChild(svgIcon("i-download"));
-    expBtn.appendChild(document.createTextNode("Xuất"));
+    expBtn.appendChild(document.createTextNode(isEn() ? "Export" : "Xuất"));
     const caret = document.createElement("span");
     caret.className = "caret";
     caret.setAttribute("aria-hidden", "true");
@@ -4826,7 +4835,9 @@ function renderSavedMeals() {
     pdfOpt.type = "button";
     pdfOpt.className = "mode-option plan-gen-option";
     pdfOpt.setAttribute("role", "menuitem");
-    pdfOpt.innerHTML = '<span>Xuất PDF</span><span class="mode-option-sub">Bản in / Lưu PDF</span>';
+    pdfOpt.innerHTML = isEn()
+      ? '<span>Export PDF</span><span class="mode-option-sub">Print / Save PDF</span>'
+      : '<span>Xuất PDF</span><span class="mode-option-sub">Bản in / Lưu PDF</span>';
     pdfOpt.addEventListener("click", () => {
       expDrop.hidden = true;
       expBtn.setAttribute("aria-expanded", "false");
@@ -4837,7 +4848,9 @@ function renderSavedMeals() {
     jsonOpt.type = "button";
     jsonOpt.className = "mode-option plan-gen-option";
     jsonOpt.setAttribute("role", "menuitem");
-    jsonOpt.innerHTML = '<span>Xuất file nhập lại (JSON)</span><span class="mode-option-sub">Sao lưu &amp; mở lại</span>';
+    jsonOpt.innerHTML = isEn()
+      ? '<span>Export re-importable JSON</span><span class="mode-option-sub">Backup &amp; restore</span>'
+      : '<span>Xuất file nhập lại (JSON)</span><span class="mode-option-sub">Sao lưu &amp; mở lại</span>';
     jsonOpt.addEventListener("click", () => {
       expDrop.hidden = true;
       expBtn.setAttribute("aria-expanded", "false");
@@ -4864,16 +4877,16 @@ function renderSavedMeals() {
     const renameBtn = document.createElement("button");
     renameBtn.type = "button";
     renameBtn.className = "btn btn-secondary btn-sm";
-    renameBtn.textContent = "Đổi tên";
+    renameBtn.textContent = isEn() ? "Rename" : "Đổi tên";
     renameBtn.addEventListener("click", () => {
       openSaveMealDialog({
-        title: "Đổi tên thực đơn",
+        title: isEn() ? "Rename meal plan" : "Đổi tên thực đơn",
         initialName: sp.name,
         onSave: (newName) => {
           sp.name = newName;
           saveState();
           renderSavedMeals();
-          showToast(`Đã đổi tên thành "${newName}"`);
+          showToast(isEn() ? `Renamed to "${newName}"` : `Đã đổi tên thành "${newName}"`);
         }
       });
     });
@@ -4881,13 +4894,13 @@ function renderSavedMeals() {
     const delBtn = document.createElement("button");
     delBtn.type = "button";
     delBtn.className = "btn btn-ghost btn-sm";
-    delBtn.textContent = "Xoá";
+    delBtn.textContent = isEn() ? "Delete" : "Xoá";
     delBtn.addEventListener("click", () => {
       const removed = state.savedMeals.splice(idx, 1)[0];
       saveState();
       renderSavedMeals();
-      showToast(`Đã xoá thực đơn "${removed.name}"`, {
-        actionLabel: "Hoàn tác",
+      showToast(isEn() ? `Deleted meal plan "${removed.name}"` : `Đã xoá thực đơn "${removed.name}"`, {
+        actionLabel: isEn() ? "Undo" : "Hoàn tác",
         onAction: () => {
           state.savedMeals.splice(Math.min(idx, state.savedMeals.length), 0, removed);
           saveState();
