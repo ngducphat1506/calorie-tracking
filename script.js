@@ -1784,13 +1784,13 @@ function renderFoodList() {
     li.className = "entry";
 
     const mappedMeal = entryMealMap.get(e.id);
-    const badgeLabel = e.mealBadge
-      ? String(e.mealBadge)
-      : mappedMeal
-        ? mappedMeal.label
+    const badgeLabel = mappedMeal
+      ? mappedMeal.label
+      : e.mealBadge
+        ? String(e.mealBadge)
         : (Number.isInteger(e.mealNumber) && e.mealNumber > 0 ? String(e.mealNumber) : "");
-    const isExtraBadge = Boolean(e.isExtraMeal || (mappedMeal && mappedMeal.isExtra) || badgeLabel.endsWith("+"));
-    const mealLabel = e.mealName || (mappedMeal ? mappedMeal.name : "");
+    const isExtraBadge = Boolean((mappedMeal && mappedMeal.isExtra) || e.isExtraMeal || badgeLabel.includes("+"));
+    const mealLabel = (mappedMeal && mappedMeal.name) || e.mealName || "";
 
     if (badgeLabel) {
       li.classList.add("has-meal-badge");
@@ -4451,9 +4451,19 @@ function renderMealPlanResult(plan) {
     const addExtraBtn = document.createElement("button");
     addExtraBtn.type = "button";
     addExtraBtn.className = "meal-add-extra-btn";
+    const nextExtraCount = (() => {
+      let count = 0;
+      for (let i = mealIdx + 1; i < plan.meals.length; i += 1) {
+        if (plan.meals[i] && plan.meals[i].isExtra) count += 1;
+        else break;
+      }
+      const currentExtraIdx = badgeInfo.isExtra ? badgeInfo.extraIndex : 0;
+      return currentExtraIdx + 1 > 1 ? currentExtraIdx + 1 : (count === 0 ? 1 : 2);
+    })();
+    const nextExtraLabel = nextExtraCount > 1 ? `${badgeInfo.num}+${nextExtraCount}` : `${badgeInfo.num}+`;
     const extraLabel = isEn()
-      ? `Add extra meal (${badgeInfo.num}+)`
-      : `Thêm bữa phụ (${badgeInfo.num}+)`;
+      ? `Add extra meal (${nextExtraLabel})`
+      : `Thêm bữa phụ (${nextExtraLabel})`;
     addExtraBtn.setAttribute("aria-label", extraLabel);
     addExtraBtn.title = extraLabel;
     addExtraBtn.appendChild(svgIcon("i-plus"));
@@ -4466,19 +4476,27 @@ function renderMealPlanResult(plan) {
 
 function getMealBadgeInfo(meals, targetIdx) {
   let mainNum = 0;
+  let extraIndex = 0;
   for (let i = 0; i <= targetIdx; i += 1) {
     const m = meals && meals[i];
     if (!m || !m.isExtra) {
       mainNum += 1;
+      extraIndex = 0;
+    } else {
+      extraIndex += 1;
     }
   }
   const target = meals && meals[targetIdx];
   const isExtra = Boolean(target && target.isExtra);
   const effectiveNum = Math.max(1, mainNum);
+  const label = isExtra
+    ? (extraIndex <= 1 ? `${effectiveNum}+` : `${effectiveNum}+${extraIndex}`)
+    : String(effectiveNum);
   return {
     num: effectiveNum,
     isExtra,
-    label: isExtra ? `${effectiveNum}+` : String(effectiveNum)
+    extraIndex: isExtra ? extraIndex : 0,
+    label
   };
 }
 
@@ -4489,15 +4507,12 @@ function addExtraMealAfter(mealIdx) {
   const parentInfo = getMealBadgeInfo(plan.meals, mealIdx);
   const baseMeal = plan.meals[mealIdx];
   const cleanBaseName = String(baseMeal.name || (isEn() ? `Meal ${parentInfo.num}` : `Bữa ${parentInfo.num}`))
-    .replace(/\s*(phụ|extra)$/i, "")
+    .replace(/\s*(phụ|extra)(\s+\d+)?$/i, "")
     .trim();
-  const extraName = isEn()
-    ? `${cleanBaseName || `Meal ${parentInfo.num}`} Extra`
-    : `${cleanBaseName || `Bữa ${parentInfo.num}`} phụ`;
 
   const newMeal = {
     id: `extra_${Date.now()}_${Math.random().toString(16).slice(2, 6)}`,
-    name: extraName,
+    name: "",
     ratio: 0,
     isExtra: true,
     logged: false,
@@ -4506,12 +4521,18 @@ function addExtraMealAfter(mealIdx) {
   };
 
   plan.meals.splice(mealIdx + 1, 0, newMeal);
+  const newInfo = getMealBadgeInfo(plan.meals, mealIdx + 1);
+  const suffix = newInfo.extraIndex > 1 ? ` ${newInfo.extraIndex}` : "";
+  newMeal.name = isEn()
+    ? `${cleanBaseName || `Meal ${newInfo.num}`} Extra${suffix}`
+    : `${cleanBaseName || `Bữa ${newInfo.num}`} phụ${suffix}`;
+
   saveState();
   renderMealPlanResult(plan);
   showToast(
     isEn()
-      ? `Added extra meal ${parentInfo.num}+`
-      : `Đã thêm bữa phụ ${parentInfo.num}+ (${extraName})`
+      ? `Added extra meal ${newInfo.label}`
+      : `Đã thêm bữa phụ ${newInfo.label} (${newMeal.name})`
   );
 }
 

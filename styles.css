@@ -2298,7 +2298,7 @@ dialog::backdrop {
 input.meal-title-input {
   width: 100%;
   min-height: 40px;
-  padding: 6px 38px 6px 12px;
+  padding: 6px 46px 6px 12px;
   margin-left: 0;
   border-radius: 12px;
   color: var(--ink);
@@ -2633,8 +2633,8 @@ input.meal-title-input {
 @media (min-width: 1024px) {
   .plan-layout-switch { display: inline-flex; }
 
-  .views:has(#planResultSection:not([hidden])[data-plan-layout="left"]),
-  .views:has(#planResultSection:not([hidden])[data-plan-layout="right"]) {
+  .views:has(.view.active #planResultSection:not([hidden])[data-plan-layout="left"]),
+  .views:has(.view.active #planResultSection:not([hidden])[data-plan-layout="right"]) {
     max-width: 1480px;
   }
 
