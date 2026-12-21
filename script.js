@@ -1766,9 +1766,40 @@ function renderFoodList() {
     return;
   }
 
+  const plan = state.mealPlans && state.mealPlans[date];
+  const entryMealMap = new Map();
+  if (plan && Array.isArray(plan.meals)) {
+    plan.meals.forEach((m, idx) => {
+      if (Array.isArray(m.loggedEntryIds)) {
+        m.loggedEntryIds.forEach((id) => {
+          entryMealMap.set(id, { num: idx + 1, name: m.name || "" });
+        });
+      }
+    });
+  }
+
   entries.forEach((e, index) => {
     const li = document.createElement("li");
     li.className = "entry";
+
+    const mappedMeal = entryMealMap.get(e.id);
+    const mealNum = Number.isInteger(e.mealNumber) && e.mealNumber > 0
+      ? e.mealNumber
+      : (mappedMeal ? mappedMeal.num : null);
+    const mealLabel = e.mealName || (mappedMeal ? mappedMeal.name : "");
+
+    if (mealNum) {
+      li.classList.add("has-meal-badge");
+      const badge = document.createElement("span");
+      badge.className = "entry-meal-badge num";
+      badge.textContent = String(mealNum);
+      const badgeDesc = isEn()
+        ? `Meal ${mealNum}${mealLabel ? ` · ${mealLabel}` : ""}`
+        : `Bữa ${mealNum}${mealLabel ? ` · ${mealLabel}` : ""}`;
+      badge.title = badgeDesc;
+      badge.setAttribute("aria-label", badgeDesc);
+      li.appendChild(badge);
+    }
 
     const name = document.createElement("span");
     name.className = "entry-name";
@@ -4241,6 +4272,8 @@ function renderMealPlanResult(plan) {
 
     const headLeft = document.createElement("div");
     headLeft.className = "meal-head-info";
+    const titleWrap = document.createElement("div");
+    titleWrap.className = "meal-title-wrap";
     const nameInput = document.createElement("input");
     nameInput.type = "text";
     nameInput.className = "meal-title-input";
@@ -4255,10 +4288,18 @@ function renderMealPlanResult(plan) {
         nameInput.value = meal.name;
       }
     });
+    const mealNumBadge = document.createElement("span");
+    mealNumBadge.className = "meal-num-badge num";
+    mealNumBadge.textContent = String(mealIdx + 1);
+    const mealBadgeDesc = isEn() ? `Meal ${mealIdx + 1}` : `Bữa ${mealIdx + 1}`;
+    mealNumBadge.title = mealBadgeDesc;
+    mealNumBadge.setAttribute("aria-label", mealBadgeDesc);
+    titleWrap.append(nameInput, mealNumBadge);
+
     const sub = document.createElement("div");
     sub.className = "meal-totals";
     sub.textContent = `${fmt(mTotals.calories)} kcal · P ${Math.round(mTotals.protein)}g · C ${Math.round(mTotals.carb)}g · F ${Math.round(mTotals.fat)}g`;
-    headLeft.append(nameInput, sub);
+    headLeft.append(titleWrap, sub);
 
     const headActions = document.createElement("div");
     headActions.className = "meal-head-actions";
@@ -4403,7 +4444,9 @@ function logMealsToToday(mealIndices) {
         protein: item.protein,
         carb: item.carb,
         fat: item.fat,
-        sodium: item.sodium || 0
+        sodium: item.sodium || 0,
+        mealNumber: idx + 1,
+        mealName: meal.name || ""
       };
       addedEntries.push(entry);
       mealEntryIds.push(entry.id);
