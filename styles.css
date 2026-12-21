@@ -927,6 +927,17 @@ p, .meta, .hint { text-wrap: pretty; }
   color: var(--brand-bright);
 }
 
+.entry-meal-badge.is-extra {
+  background: var(--coral-tint);
+  color: var(--coral-deep);
+  border-color: rgba(194, 65, 12, 0.28);
+}
+
+:root[data-theme="dark"] .entry-meal-badge.is-extra {
+  color: #fdba74;
+  border-color: rgba(251, 146, 60, 0.35);
+}
+
 .entry.has-meal-badge .icon-btn {
   margin-top: 4px;
 }
@@ -2180,13 +2191,76 @@ dialog::backdrop {
 
 .plan-meals { display: grid; gap: 14px; }
 
+.meal-slot {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 0;
+}
+
+.meal-slot .meal-card {
+  flex: 1;
+  min-width: 0;
+}
+
+.meal-add-extra-btn {
+  flex: none;
+  align-self: center;
+  width: 28px;
+  min-height: 82px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  border: 1.5px dashed var(--line-strong);
+  background: var(--surface-2);
+  color: var(--ink-3);
+  cursor: pointer;
+  transition: transform var(--t-fast) var(--ease-spring), border-color var(--t-fast), background var(--t-fast), color var(--t-fast), box-shadow var(--t-fast);
+}
+
+.meal-add-extra-btn .icon {
+  width: 16px;
+  height: 16px;
+  stroke-width: 2.2;
+}
+
+.meal-add-extra-btn:hover {
+  border-style: solid;
+  border-color: var(--brand);
+  background: var(--brand-tint);
+  color: var(--brand-deep);
+  transform: scale(1.04);
+  box-shadow: 0 6px 14px -6px rgba(15, 23, 42, 0.18);
+}
+
+:root[data-theme="dark"] .meal-add-extra-btn:hover {
+  color: var(--brand-bright);
+}
+
+.meal-add-extra-btn:active {
+  transform: scale(0.95);
+}
+
 .meal-card {
+  display: flex;
+  flex-direction: column;
   background: var(--surface-elevated);
   border: 1px solid var(--line);
   border-radius: var(--r-xl);
   padding: 16px 18px;
   box-shadow: var(--shadow-card);
   transition: transform var(--t-med) var(--ease-spring), box-shadow var(--t-med), border-color var(--t-fast);
+}
+
+.meal-card.is-extra {
+  border-style: dashed;
+  border-color: rgba(194, 65, 12, 0.45);
+}
+
+:root[data-theme="dark"] .meal-card.is-extra {
+  border-color: rgba(251, 146, 60, 0.46);
 }
 
 .meal-card:hover {
@@ -2200,25 +2274,29 @@ dialog::backdrop {
 }
 
 .meal-head {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px 10px;
-  padding-bottom: 10px;
+  gap: 6px 10px;
+  padding-bottom: 12px;
   border-bottom: 1px solid var(--line);
 }
 
-.meal-head-info { flex: 1 1 180px; min-width: 0; }
+.meal-head-info {
+  display: contents;
+}
 
 .meal-title-wrap {
   position: relative;
+  grid-column: 1;
+  grid-row: 1;
+  min-width: 0;
 }
 
 input.meal-title-input {
   width: 100%;
   min-height: 40px;
-  padding: 6px 32px 6px 12px;
+  padding: 6px 38px 6px 12px;
   margin-left: 0;
   border-radius: 12px;
   color: var(--ink);
@@ -2253,9 +2331,62 @@ input.meal-title-input {
   color: var(--brand-bright);
 }
 
-.meal-head-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.meal-num-badge.is-extra {
+  background: var(--coral-tint);
+  color: var(--coral-deep);
+  border-color: rgba(194, 65, 12, 0.28);
+}
+
+:root[data-theme="dark"] .meal-num-badge.is-extra {
+  color: #fdba74;
+  border-color: rgba(251, 146, 60, 0.35);
+}
+
+.meal-head-actions {
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+  min-height: 40px;
+}
+
+.meal-head-actions .btn-sm {
+  min-height: 40px;
+  min-width: 122px;
+  padding: 0 10px;
+  font-size: 0.8rem;
+}
+
+.meal-delete-btn {
+  width: 36px;
+  height: 36px;
+  color: var(--ink-3);
+}
+
+.meal-delete-btn .icon {
+  width: 17px;
+  height: 17px;
+}
+
+.meal-delete-btn:hover {
+  background: var(--danger-tint);
+  color: var(--danger);
+}
+
 .meal-title { font-size: 1rem; font-weight: 800; }
-.meal-totals { font-size: 0.8125rem; color: var(--ink-2); font-variant-numeric: tabular-nums; margin-top: 2px; }
+.meal-totals {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  font-size: 0.8125rem;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
 .saved-meals-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 
@@ -2273,7 +2404,23 @@ input.meal-title-input {
 .saved-meal-items { margin: 0; font-size: 0.8125rem; color: var(--ink-2); line-height: 1.45; }
 .saved-meal-macro { font-size: 0.8125rem; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 
-.meal-items { list-style: none; margin: 0; padding: 0; }
+.meal-items {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 12px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.meal-items .food-empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  min-height: 68px;
+}
 
 .meal-item {
   display: grid;
@@ -2297,7 +2444,7 @@ input.meal-title-input {
 .meal-item.is-excluded .meal-item-toggle { color: var(--danger); }
 
 .meal-add-btn {
-  margin-top: 8px;
+  margin-top: auto;
   border-style: dashed;
   border-color: var(--line-strong);
   color: var(--ink-2);
@@ -2440,11 +2587,18 @@ input.meal-title-input {
   .sheet-date { min-width: 118px; padding: 8px 22px 8px 4px; }
   .cal-ring-wrap, .cal-ring { width: 96px; height: 96px; }
 
-  .history-grid, .profile-grid, .plan-meals {
+  .history-grid, .profile-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 18px 22px;
     align-items: start;
+  }
+
+  .plan-meals {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+    align-items: stretch;
   }
 
   .profile-col { gap: 18px; }
@@ -2517,7 +2671,27 @@ input.meal-title-input {
   }
 }
 
+@media (min-width: 900px) and (max-width: 1180px) {
+  .meal-stepper .icon-btn { width: 30px; height: 32px; }
+  .meal-stepper input { width: 48px; font-size: 0.9rem; }
+  .meal-item-toggle { width: 32px; height: 32px; }
+  .meal-item-macro { font-size: 0.76rem; }
+}
+
 @media (max-width: 480px) {
+  .meal-head {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .meal-head-actions {
+    grid-column: 1;
+    grid-row: 3;
+    width: 100%;
+    margin-top: 2px;
+  }
+  .meal-head-actions .btn-sm {
+    flex: 1;
+    min-width: 0;
+  }
   .sheet-body {
     grid-template-columns: 1fr;
     justify-items: stretch;

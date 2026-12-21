@@ -1770,9 +1770,10 @@ function renderFoodList() {
   const entryMealMap = new Map();
   if (plan && Array.isArray(plan.meals)) {
     plan.meals.forEach((m, idx) => {
+      const info = getMealBadgeInfo(plan.meals, idx);
       if (Array.isArray(m.loggedEntryIds)) {
         m.loggedEntryIds.forEach((id) => {
-          entryMealMap.set(id, { num: idx + 1, name: m.name || "" });
+          entryMealMap.set(id, { ...info, name: m.name || "" });
         });
       }
     });
@@ -1783,19 +1784,22 @@ function renderFoodList() {
     li.className = "entry";
 
     const mappedMeal = entryMealMap.get(e.id);
-    const mealNum = Number.isInteger(e.mealNumber) && e.mealNumber > 0
-      ? e.mealNumber
-      : (mappedMeal ? mappedMeal.num : null);
+    const badgeLabel = e.mealBadge
+      ? String(e.mealBadge)
+      : mappedMeal
+        ? mappedMeal.label
+        : (Number.isInteger(e.mealNumber) && e.mealNumber > 0 ? String(e.mealNumber) : "");
+    const isExtraBadge = Boolean(e.isExtraMeal || (mappedMeal && mappedMeal.isExtra) || badgeLabel.endsWith("+"));
     const mealLabel = e.mealName || (mappedMeal ? mappedMeal.name : "");
 
-    if (mealNum) {
+    if (badgeLabel) {
       li.classList.add("has-meal-badge");
       const badge = document.createElement("span");
-      badge.className = "entry-meal-badge num";
-      badge.textContent = String(mealNum);
+      badge.className = `entry-meal-badge num${isExtraBadge ? " is-extra" : ""}`;
+      badge.textContent = badgeLabel;
       const badgeDesc = isEn()
-        ? `Meal ${mealNum}${mealLabel ? ` · ${mealLabel}` : ""}`
-        : `Bữa ${mealNum}${mealLabel ? ` · ${mealLabel}` : ""}`;
+        ? `${isExtraBadge ? "Extra meal" : "Meal"} ${badgeLabel}${mealLabel ? ` · ${mealLabel}` : ""}`
+        : `${isExtraBadge ? "Bữa phụ" : "Bữa"} ${badgeLabel}${mealLabel ? ` · ${mealLabel}` : ""}`;
       badge.title = badgeDesc;
       badge.setAttribute("aria-label", badgeDesc);
       li.appendChild(badge);
@@ -4253,8 +4257,12 @@ function renderMealPlanResult(plan) {
 
   planMealsListEl.innerHTML = "";
   plan.meals.forEach((meal, mealIdx) => {
+    const badgeInfo = getMealBadgeInfo(plan.meals, mealIdx);
+    const slot = document.createElement("div");
+    slot.className = `meal-slot${meal.isExtra ? " is-extra" : ""}`;
+
     const card = document.createElement("article");
-    card.className = `meal-card${meal.logged ? " is-logged" : ""}`;
+    card.className = `meal-card${meal.logged ? " is-logged" : ""}${meal.isExtra ? " is-extra" : ""}`;
 
     const activeItems = meal.items.filter((it) => !it.excluded && it.amount > 0);
     const mTotals = activeItems.reduce(
@@ -4289,9 +4297,11 @@ function renderMealPlanResult(plan) {
       }
     });
     const mealNumBadge = document.createElement("span");
-    mealNumBadge.className = "meal-num-badge num";
-    mealNumBadge.textContent = String(mealIdx + 1);
-    const mealBadgeDesc = isEn() ? `Meal ${mealIdx + 1}` : `Bữa ${mealIdx + 1}`;
+    mealNumBadge.className = `meal-num-badge num${badgeInfo.isExtra ? " is-extra" : ""}`;
+    mealNumBadge.textContent = badgeInfo.label;
+    const mealBadgeDesc = isEn()
+      ? `${badgeInfo.isExtra ? "Extra meal" : "Meal"} ${badgeInfo.label}`
+      : `${badgeInfo.isExtra ? "Bữa phụ" : "Bữa"} ${badgeInfo.label}`;
     mealNumBadge.title = mealBadgeDesc;
     mealNumBadge.setAttribute("aria-label", mealBadgeDesc);
     titleWrap.append(nameInput, mealNumBadge);
@@ -4312,6 +4322,18 @@ function renderMealPlanResult(plan) {
     logBtn.addEventListener("click", () => logMealToToday(mealIdx));
 
     headActions.append(logBtn);
+
+    if (meal.isExtra) {
+      const removeExtraBtn = document.createElement("button");
+      removeExtraBtn.type = "button";
+      removeExtraBtn.className = "icon-btn meal-delete-btn";
+      removeExtraBtn.setAttribute("aria-label", isEn() ? `Remove ${meal.name}` : `Xoá bữa phụ ${meal.name}`);
+      removeExtraBtn.title = isEn() ? "Remove extra meal" : "Xoá bữa phụ";
+      removeExtraBtn.appendChild(svgIcon("i-trash"));
+      removeExtraBtn.addEventListener("click", () => removeExtraMeal(mealIdx));
+      headActions.append(removeExtraBtn);
+    }
+
     head.append(headLeft, headActions);
     card.appendChild(head);
 
@@ -4417,8 +4439,99 @@ function renderMealPlanResult(plan) {
     addFoodToMealBtn.addEventListener("click", () => openAddFoodForMeal(mealIdx));
     card.appendChild(addFoodToMealBtn);
 
-    planMealsListEl.appendChild(card);
+    const addExtraBtn = document.createElement("button");
+    addExtraBtn.type = "button";
+    addExtraBtn.className = "meal-add-extra-btn";
+    const extraLabel = isEn()
+      ? `Add extra meal (${badgeInfo.num}+)`
+      : `Thêm bữa phụ (${badgeInfo.num}+)`;
+    addExtraBtn.setAttribute("aria-label", extraLabel);
+    addExtraBtn.title = extraLabel;
+    addExtraBtn.appendChild(svgIcon("i-plus"));
+    addExtraBtn.addEventListener("click", () => addExtraMealAfter(mealIdx));
+
+    slot.append(card, addExtraBtn);
+    planMealsListEl.appendChild(slot);
   });
+}
+
+function getMealBadgeInfo(meals, targetIdx) {
+  let mainNum = 0;
+  for (let i = 0; i <= targetIdx; i += 1) {
+    const m = meals && meals[i];
+    if (!m || !m.isExtra) {
+      mainNum += 1;
+    }
+  }
+  const target = meals && meals[targetIdx];
+  const isExtra = Boolean(target && target.isExtra);
+  const effectiveNum = Math.max(1, mainNum);
+  return {
+    num: effectiveNum,
+    isExtra,
+    label: isExtra ? `${effectiveNum}+` : String(effectiveNum)
+  };
+}
+
+function addExtraMealAfter(mealIdx) {
+  const plan = state.mealPlans && state.mealPlans[state.currentDate];
+  if (!plan || !Array.isArray(plan.meals) || !plan.meals[mealIdx]) return;
+
+  const parentInfo = getMealBadgeInfo(plan.meals, mealIdx);
+  const baseMeal = plan.meals[mealIdx];
+  const cleanBaseName = String(baseMeal.name || (isEn() ? `Meal ${parentInfo.num}` : `Bữa ${parentInfo.num}`))
+    .replace(/\s*(phụ|extra)$/i, "")
+    .trim();
+  const extraName = isEn()
+    ? `${cleanBaseName || `Meal ${parentInfo.num}`} Extra`
+    : `${cleanBaseName || `Bữa ${parentInfo.num}`} phụ`;
+
+  const newMeal = {
+    id: `extra_${Date.now()}_${Math.random().toString(16).slice(2, 6)}`,
+    name: extraName,
+    ratio: 0,
+    isExtra: true,
+    logged: false,
+    loggedEntryIds: [],
+    items: []
+  };
+
+  plan.meals.splice(mealIdx + 1, 0, newMeal);
+  saveState();
+  renderMealPlanResult(plan);
+  showToast(
+    isEn()
+      ? `Added extra meal ${parentInfo.num}+`
+      : `Đã thêm bữa phụ ${parentInfo.num}+ (${extraName})`
+  );
+}
+
+function removeExtraMeal(mealIdx) {
+  const plan = state.mealPlans && state.mealPlans[state.currentDate];
+  const meal = plan && plan.meals && plan.meals[mealIdx];
+  if (!meal || !meal.isExtra) return;
+
+  if (meal.logged) {
+    unlogMealFromToday(mealIdx);
+  }
+  const removed = plan.meals.splice(mealIdx, 1)[0];
+  saveState();
+  renderMealPlanResult(plan);
+  renderMacro();
+  showToast(
+    isEn()
+      ? `Removed extra meal "${removed.name}"`
+      : `Đã xoá bữa phụ "${removed.name}"`,
+    {
+      actionLabel: isEn() ? "Undo" : "Hoàn tác",
+      onAction: () => {
+        plan.meals.splice(Math.min(mealIdx, plan.meals.length), 0, removed);
+        saveState();
+        renderMealPlanResult(plan);
+        renderMacro();
+      }
+    }
+  );
 }
 
 function logMealsToToday(mealIndices) {
@@ -4432,6 +4545,7 @@ function logMealsToToday(mealIndices) {
   mealIndices.forEach((idx) => {
     const meal = plan.meals[idx];
     if (!meal || !meal.items.length) return;
+    const badgeInfo = getMealBadgeInfo(plan.meals, idx);
     const mealEntryIds = [];
     meal.items.forEach((item) => {
       if (item.excluded || item.amount <= 0) return;
@@ -4445,7 +4559,9 @@ function logMealsToToday(mealIndices) {
         carb: item.carb,
         fat: item.fat,
         sodium: item.sodium || 0,
-        mealNumber: idx + 1,
+        mealNumber: badgeInfo.num,
+        mealBadge: badgeInfo.label,
+        isExtraMeal: badgeInfo.isExtra,
         mealName: meal.name || ""
       };
       addedEntries.push(entry);
@@ -4583,7 +4699,8 @@ function loadSavedPlanForCurrentDate(savedPlan) {
     ? savedPlan.meals.map((m, idx) => ({
         id: m.id || `meal_${idx + 1}`,
         name: m.name || `Bữa ${idx + 1}`,
-        ratio: m.ratio || 1 / savedPlan.meals.length,
+        ratio: m.ratio || 0,
+        isExtra: Boolean(m.isExtra),
         logged: false,
         items: (m.items || []).map((it) => ({ ...it }))
       }))
@@ -4619,6 +4736,20 @@ function loadSavedPlanForCurrentDate(savedPlan) {
   showToast(`Đã mở thực đơn "${savedPlan.name}" cho ngày ${formatDate(state.currentDate)}`);
 }
 
+function formatMealCountSummary(mealsArr) {
+  const list = Array.isArray(mealsArr) ? mealsArr : [];
+  const extraCount = list.filter((m) => m && m.isExtra).length;
+  const mainCount = list.length - extraCount;
+  if (extraCount > 0) {
+    return isEn()
+      ? `${mainCount} main +${extraCount} extra`
+      : `${mainCount} chính +${extraCount} phụ`;
+  }
+  return isEn()
+    ? `${mainCount} meal${mainCount === 1 ? "" : "s"}`
+    : `${mainCount} bữa`;
+}
+
 function renderSavedMeals() {
   if (!savedMealsListEl || !savedMealsEmptyEl) return;
   const savedList = Array.isArray(state.savedMeals) ? state.savedMeals : [];
@@ -4636,7 +4767,7 @@ function renderSavedMeals() {
     head.className = "saved-meal-head";
     const title = document.createElement("span");
     title.className = "saved-meal-name";
-    title.textContent = `${sp.name} (${mealsArr.length} bữa)`;
+    title.textContent = `${sp.name} (${formatMealCountSummary(mealsArr)})`;
     const macro = document.createElement("span");
     macro.className = "saved-meal-macro";
     macro.textContent = `${Math.round(totals.calories)} kcal · P ${Math.round(totals.protein)} · C ${Math.round(totals.carb)} · F ${Math.round(totals.fat)}`;
@@ -5236,7 +5367,7 @@ saveFullPlanBtn.addEventListener("click", () => {
   const plan = state.mealPlans && state.mealPlans[state.currentDate];
   if (!plan || !Array.isArray(plan.meals) || !plan.meals.length) return;
   const totals = computePlanTotals(plan);
-  const defaultName = plan.savedPlanName || `Thực đơn ${plan.meals.length} bữa · ${Math.round(totals.calories)} kcal`;
+  const defaultName = plan.savedPlanName || `Thực đơn ${formatMealCountSummary(plan.meals)} · ${Math.round(totals.calories)} kcal`;
   openSaveMealDialog({
     title: "Lưu thực đơn tổng",
     initialName: defaultName,
@@ -5255,6 +5386,7 @@ saveFullPlanBtn.addEventListener("click", () => {
           id: m.id,
           name: m.name,
           ratio: m.ratio,
+          isExtra: Boolean(m.isExtra),
           logged: false,
           items: (m.items || []).map((it) => ({ ...it }))
         }))
@@ -5369,7 +5501,7 @@ function exportMealPlanToPdf(planOverride) {
 <body>
   <header class="head">
     <h1>${escapeHtml(title)}</h1>
-    <span>Ngày ${escapeHtml(formatDate(state.currentDate))} · ${plan.meals.length} bữa</span>
+    <span>Ngày ${escapeHtml(formatDate(state.currentDate))} · ${escapeHtml(formatMealCountSummary(plan.meals))}</span>
   </header>
   <div class="summary">
     <div class="stat"><small>Calo</small><strong class="num">${fmt(totals.calories)} / ${fmt(t.calories)} kcal</strong></div>
@@ -5425,6 +5557,7 @@ function exportMealPlanToJson(planOverride) {
         id: m.id,
         name: m.name,
         ratio: m.ratio,
+        isExtra: Boolean(m.isExtra),
         logged: false,
         items: (m.items || []).map((it) => ({ ...it }))
       }))
@@ -5445,7 +5578,7 @@ function exportMealPlanToJson(planOverride) {
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
-  showToast(`Đã xuất file thực đơn (${plan.meals.length} bữa)`);
+  showToast(`Đã xuất file thực đơn (${formatMealCountSummary(plan.meals)})`);
 }
 
 function importMealPlanObject(raw) {
@@ -5485,7 +5618,8 @@ function importMealPlanObject(raw) {
       return {
         id: m.id || `meal_${idx + 1}`,
         name: String(m.name || `Bữa ${idx + 1}`).trim(),
-        ratio: Number(m.ratio) || 1 / planObj.meals.length,
+        ratio: m.isExtra ? 0 : (Number(m.ratio) || 1 / planObj.meals.length),
+        isExtra: Boolean(m.isExtra),
         logged: false,
         loggedEntryIds: [],
         items
@@ -5528,7 +5662,7 @@ function importMealPlanObject(raw) {
   saveState();
   renderMealPlanView();
   renderMacro();
-  return { ok: true, mealCount: meals.length };
+  return { ok: true, mealCount: meals.length, mealSummary: formatMealCountSummary(meals) };
 }
 
 exportPlanPdfBtn.addEventListener("click", () => exportMealPlanToPdf());
@@ -5546,7 +5680,7 @@ importPlanInput.addEventListener("change", async (e) => {
     if (!res.ok) {
       showToast(res.error, { error: true });
     } else {
-      showToast(`Đã nhập thực đơn (${res.mealCount} bữa) cho ngày ${formatDate(state.currentDate)}`);
+      showToast(`Đã nhập thực đơn (${res.mealSummary || `${res.mealCount} bữa`}) cho ngày ${formatDate(state.currentDate)}`);
     }
   } catch (err) {
     console.error("Lỗi nhập thực đơn:", err);
