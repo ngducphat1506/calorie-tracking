@@ -2246,6 +2246,7 @@ dialog::backdrop {
 }
 
 .meal-card {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   background: var(--surface-elevated);
@@ -2355,17 +2356,41 @@ input.meal-title-input {
 }
 
 .meal-head-actions .btn-sm {
+  flex: 1 1 132px;
   min-height: 40px;
-  min-width: 122px;
+  min-width: 0;
   padding: 0 10px;
   font-size: 0.8rem;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  line-height: 1.15;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .meal-delete-btn {
+  flex: 0 0 36px;
   width: 36px;
   height: 36px;
   color: var(--ink-3);
 }
+
+.meal-image-btn {
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  color: var(--brand-deep);
+  background: var(--brand-tint);
+  border: 1px solid var(--brand-border);
+  border-radius: 12px;
+}
+
+.meal-image-btn .icon { width: 19px; height: 19px; }
+.meal-image-btn:hover { background: var(--brand); color: var(--on-brand); }
+.meal-image-btn:disabled { opacity: 0.55; cursor: wait; }
+:root[data-theme="dark"] .meal-image-btn { color: var(--brand-bright); }
+:root[data-theme="dark"] .meal-image-btn:hover { color: var(--on-brand); }
 
 .meal-delete-btn .icon {
   width: 17px;
@@ -2483,6 +2508,20 @@ input.meal-title-input {
 .meal-stepper input::-webkit-outer-spin-button,
 .meal-stepper input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .meal-stepper input:focus { box-shadow: none; background: transparent; }
+
+@container (max-width: 400px) {
+  .meal-head { grid-template-columns: minmax(0, 1fr); }
+  .meal-title-wrap { grid-column: 1; grid-row: 1; }
+  .meal-head-actions {
+    grid-column: 1;
+    grid-row: 2;
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+  .meal-head-actions .btn-sm { flex: 1 1 132px; min-width: 0; }
+  .meal-totals { grid-column: 1; grid-row: 3; }
+}
 
 /* ---------------- Layout grids ---------------- */
 
@@ -2696,12 +2735,14 @@ input.meal-title-input {
   }
   .meal-head-actions {
     grid-column: 1;
-    grid-row: 3;
+    grid-row: 2;
     width: 100%;
+    flex-wrap: wrap;
     margin-top: 2px;
   }
+  .meal-totals { grid-column: 1; grid-row: 3; }
   .meal-head-actions .btn-sm {
-    flex: 1;
+    flex: 1 1 132px;
     min-width: 0;
   }
   .sheet-body {
