@@ -4291,6 +4291,7 @@ function renderMealPlanResult(plan) {
       const nextName = nameInput.value.trim();
       if (nextName) {
         meal.name = nextName;
+        updateImageButtonLabel();
         saveState();
       } else {
         nameInput.value = meal.name;
@@ -4324,6 +4325,31 @@ function renderMealPlanResult(plan) {
     logBtn.addEventListener("click", () => logMealToToday(mealIdx));
 
     headActions.append(logBtn);
+
+    const imageBtn = document.createElement("button");
+    imageBtn.type = "button";
+    imageBtn.className = "icon-btn meal-image-btn";
+    const updateImageButtonLabel = () => {
+      imageBtn.setAttribute("aria-label", isEn() ? `Download ${meal.name} as an image` : `Tải ảnh ${meal.name}`);
+    };
+    updateImageButtonLabel();
+    imageBtn.title = isEn() ? "Download meal image" : "Tải ảnh bữa ăn";
+    imageBtn.appendChild(svgIcon("i-download"));
+    imageBtn.disabled = activeMealImageExports.has(meal);
+    imageBtn.addEventListener("click", async () => {
+      if (imageBtn.disabled) return;
+      imageBtn.disabled = true;
+      const activeButtons = activeMealImageButtons.get(meal) || new Set();
+      activeButtons.add(imageBtn);
+      activeMealImageButtons.set(meal, activeButtons);
+      try {
+        await downloadMealImage(meal, badgeInfo);
+      } catch (error) {
+        console.error("Unable to start meal image export", error);
+        showToast(isEn() ? "Could not create the meal image. Please try again." : "Không thể tạo ảnh bữa ăn. Vui lòng thử lại.", { error: true });
+      }
+    });
+    headActions.append(imageBtn);
 
     if (meal.isExtra) {
       const removeExtraBtn = document.createElement("button");
@@ -4472,6 +4498,176 @@ function renderMealPlanResult(plan) {
     slot.append(card, addExtraBtn);
     planMealsListEl.appendChild(slot);
   });
+}
+
+const activeMealImageExports = new WeakSet();
+const activeMealImageButtons = new WeakMap();
+
+async function downloadMealImage(meal, badgeInfo) {
+  if (!meal || typeof meal !== "object" || activeMealImageExports.has(meal)) return;
+  activeMealImageExports.add(meal);
+  let objectUrl = "";
+  let downloadUrl = "";
+  let image = null;
+  let decodeTimer = 0;
+  try {
+    const cleanXml = (value) => Array.from(String(value ?? ""))
+      .filter((char) => {
+        const code = char.codePointAt(0);
+        return code === 0x09 || code === 0x0A || code === 0x0D || (code >= 0x20 && code <= 0xD7FF) || (code >= 0xE000 && code <= 0xFFFD) || (code >= 0x10000 && code <= 0x10FFFF);
+      })
+      .join("")
+      .replace(/[&<>\"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&apos;" })[char]);
+    const finite = (value) => Number.isFinite(Number(value)) ? Number(value) : 0;
+    const safeItems = (Array.isArray(meal.items) ? meal.items : []).filter((item) => item && typeof item === "object").map((item) => ({
+      ...item,
+      calories: finite(item.calories),
+      protein: finite(item.protein),
+      carb: finite(item.carb),
+      fat: finite(item.fat),
+      amount: Math.max(0, finite(item.amount))
+    }));
+    const totals = safeItems.filter((item) => !item.excluded && item.amount > 0).reduce((sum, item) => ({
+      calories: sum.calories + item.calories,
+      protein: sum.protein + item.protein,
+      carb: sum.carb + item.carb,
+      fat: sum.fat + item.fat
+    }), { calories: 0, protein: 0, carb: 0, fat: 0 });
+    const title = [isEn() ? "Meal" : "Bữa", badgeInfo?.label, meal.name].filter((part) => String(part || "").trim()).join(" ");
+    const lines = safeItems.length
+      ? safeItems.map((item) => `${item.excluded ? (isEn() ? "[Hidden] " : "[Ẩn] ") : ""}${item.name || ""} — ${round1(item.amount)}${String(item.unit || "g").trim() || "g"} · ${Math.round(item.calories)} kcal`)
+      : [isEn() ? "No foods in this meal yet." : "Chưa có món trong bữa này."];
+
+    const width = 960;
+    const maxTextWidth = 780;
+    const lineHeight = 42;
+    const measureCanvas = document.createElement("canvas");
+    const measureContext = measureCanvas.getContext("2d");
+    if (!measureContext) throw new Error("Canvas context unavailable");
+    const segmenter = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
+    const wrapText = (value, font) => {
+      measureContext.font = font;
+      const words = String(value).split(/\s+/).filter(Boolean);
+      const pieces = [];
+      words.forEach((word) => {
+        let piece = "";
+        const characters = segmenter
+          ? Array.from(segmenter.segment(word), (part) => part.segment)
+          : Array.from(word.normalize("NFC"));
+        characters.forEach((char) => {
+          if (piece && measureContext.measureText(piece + char).width > maxTextWidth) {
+            pieces.push(piece);
+            piece = char;
+          } else piece += char;
+        });
+        if (piece) pieces.push(piece);
+      });
+      const result = [];
+      let current = "";
+      pieces.forEach((piece) => {
+        const candidate = current ? `${current} ${piece}` : piece;
+        if (current && measureContext.measureText(candidate).width > maxTextWidth) {
+          result.push(current);
+          current = piece;
+        } else current = candidate;
+      });
+      if (current) result.push(current);
+      return result.length ? result : [String(value)];
+    };
+    const titleFont = "700 35px Arial, sans-serif";
+    const itemFont = "25px Arial, sans-serif";
+    const titleLines = wrapText(title, titleFont);
+    const wrappedLines = lines.flatMap((line) => wrapText(line, itemFont));
+    const titleLineHeight = 48;
+    const totalsY = 76 + titleLines.length * titleLineHeight + 8;
+    const macroText = `${Math.round(totals.calories)} kcal · P ${Math.round(totals.protein)}g · C ${Math.round(totals.carb)}g · F ${Math.round(totals.fat)}g`;
+    const macroLines = wrapText(macroText, "23px Arial, sans-serif");
+    const macroLineHeight = 28;
+    const itemsStartY = totalsY + macroLines.length * macroLineHeight + 50;
+    const height = itemsStartY + wrappedLines.length * lineHeight + 36;
+    const outputScale = Math.min(2, Math.sqrt(16000000 / (width * height)), 16384 / height);
+    if (!Number.isFinite(outputScale) || outputScale < 1) throw new Error("Meal image is too large to export safely");
+    const titleSvg = titleLines.map((line, index) => `<text x="56" y="${76 + index * titleLineHeight}" font-family="Arial,sans-serif" font-size="35" font-weight="700" fill="#14221f">${cleanXml(line)}</text>`).join("");
+    const macroSvg = macroLines.map((line, index) => `<text x="56" y="${totalsY + index * macroLineHeight}" font-family="Arial,sans-serif" font-size="23" fill="#53615e">${cleanXml(line)}</text>`).join("");
+    const textLines = wrappedLines.map((line, index) => `<text x="56" y="${itemsStartY + index * lineHeight}" font-family="Arial,sans-serif" font-size="25" fill="#344054">${cleanXml(line)}</text>`).join("");
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="100%" height="100%" rx="28" fill="#f4faf8"/><rect x="20" y="20" width="920" height="${height - 40}" rx="22" fill="#fff" stroke="#d8e5e1" stroke-width="2"/>${titleSvg}${macroSvg}<line x1="56" y1="${itemsStartY - 34}" x2="904" y2="${itemsStartY - 34}" stroke="#e5ecea"/>${textLines}</svg>`;
+    const blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
+    objectUrl = URL.createObjectURL(blob);
+    image = new Image();
+    const imageLoaded = new Promise((resolve, reject) => {
+      image.onload = resolve;
+      image.onerror = () => reject(new Error("Meal SVG could not be decoded"));
+    });
+    image.src = objectUrl;
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.floor(width * outputScale);
+    canvas.height = Math.floor(height * outputScale);
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Canvas context unavailable");
+    context.scale(outputScale, outputScale);
+    let svgReady = false;
+    try {
+      await Promise.race([imageLoaded, new Promise((_, reject) => { decodeTimer = setTimeout(() => reject(new Error("SVG load timed out")), 5000); })]);
+      svgReady = image.naturalWidth > 0 && image.naturalHeight > 0;
+    } catch {}
+    if (svgReady) {
+      try {
+        context.drawImage(image, 0, 0, width, height);
+      } catch {
+        svgReady = false;
+      }
+    }
+    if (!svgReady) {
+      context.fillStyle = "#f4faf8";
+      context.fillRect(0, 0, width, height);
+      context.fillStyle = "#ffffff";
+      context.fillRect(20, 20, 920, height - 40);
+      context.strokeStyle = "#d8e5e1";
+      context.lineWidth = 2;
+      context.strokeRect(20, 20, 920, height - 40);
+      context.font = "700 35px Arial, sans-serif";
+      context.fillStyle = "#14221f";
+      titleLines.forEach((line, index) => context.fillText(line, 56, 76 + index * titleLineHeight));
+      context.font = "23px Arial, sans-serif";
+      context.fillStyle = "#53615e";
+      macroLines.forEach((line, index) => context.fillText(line, 56, totalsY + index * macroLineHeight));
+      context.strokeStyle = "#e5ecea";
+      context.lineWidth = 1;
+      context.beginPath();
+      context.moveTo(56, itemsStartY - 34);
+      context.lineTo(904, itemsStartY - 34);
+      context.stroke();
+      context.font = "25px Arial, sans-serif";
+      context.fillStyle = "#344054";
+      wrappedLines.forEach((line, index) => context.fillText(line, 56, itemsStartY + index * lineHeight));
+    }
+    const png = await new Promise((resolve, reject) => canvas.toBlob((result) => result ? resolve(result) : reject(new Error("PNG export failed")), "image/png"));
+    downloadUrl = URL.createObjectURL(png);
+    let safeName = (String(meal.name || "meal").normalize("NFC").trim().replace(/[^\p{L}\p{N}-]+/gu, "-").replace(/^-+|-+$/g, "") || "meal");
+    safeName = Array.from(safeName).slice(0, 120).join("").replace(/-+$/g, "") || "meal";
+    if (/^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i.test(safeName)) safeName = `_${safeName}`;
+    const link = document.createElement("a");
+    link.href = downloadUrl;
+    link.download = `${safeName}.png`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  } catch (error) {
+    console.error("Unable to export meal image", error);
+    showToast(isEn() ? "Could not create the meal image. Please try again." : "Không thể tạo ảnh bữa ăn. Vui lòng thử lại.", { error: true });
+  } finally {
+    if (decodeTimer) clearTimeout(decodeTimer);
+    if (image) {
+      image.onload = null;
+      image.onerror = null;
+      image.removeAttribute("src");
+    }
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+    if (downloadUrl) setTimeout(() => URL.revokeObjectURL(downloadUrl), 10000);
+    activeMealImageExports.delete(meal);
+    (activeMealImageButtons.get(meal) || []).forEach((button) => { button.disabled = false; });
+    activeMealImageButtons.delete(meal);
+  }
 }
 
 function getMealBadgeInfo(meals, targetIdx) {
